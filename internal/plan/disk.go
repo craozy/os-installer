@@ -22,6 +22,35 @@ type diskResult struct {
 	Wiped   string
 }
 
+// touchedDisks son los discos en los que se va a borrar, crear o formatear algo.
+func touchedDisks(c config.Config) []string {
+	if c.Mode != config.ModeManual {
+		return []string{c.Disk}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range c.Parts {
+		if (p.Delete || p.New || p.Format) && !seen[p.Disk] {
+			seen[p.Disk] = true
+			out = append(out, p.Disk)
+		}
+	}
+	return out
+}
+
+// releaseStep desmonta /mnt y lo que esté en uso en los discos que se tocan
+// (por ejemplo, una partición que montó el escritorio de la ISO o un intento
+// anterior). Si no hay nada montado, no pasa nada.
+func releaseStep(disks []string) Step {
+	st := Step{Title: "Preparando los discos"}
+	st.Actions = append(st.Actions, Action{Shell: "umount -R " + Target + " 2>/dev/null; true"})
+	for _, d := range disks {
+		st.Actions = append(st.Actions, Action{Shell: "for p in $(lsblk -ln -o PATH " + d +
+			" | tail -n +2); do umount -q \"$p\" 2>/dev/null; swapoff \"$p\" 2>/dev/null; done; true"})
+	}
+	return st
+}
+
 func diskSteps(c config.Config, sys sysinfo.Info) diskResult {
 	switch c.Mode {
 	case config.ModeDual:
@@ -115,6 +144,16 @@ func mountRoot(dev, fs string, subvols bool) []Action {
 	return acts
 }
 
+// probe le avisa al sistema que cambió la tabla de particiones, disco por disco
+// (sin argumento, partprobe revisa todos y falla con el USB de la ISO, que está en uso).
+func probe(disks []string) []Action {
+	var acts []Action
+	for _, d := range disks {
+		acts = append(acts, run("partprobe", d))
+	}
+	return append(acts, run("udevadm", "settle"))
+}
+
 // splitPart separa "/dev/nvme0n1p5" en ("/dev/nvme0n1", 5).
 func splitPart(path string) (string, int) {
 	i := len(path)
@@ -155,7 +194,7 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 		}
 	}
 	if len(del.Actions) > 0 {
-		del.Actions = append(del.Actions, run("partprobe"), run("udevadm", "settle"))
+		del.Actions = append(del.Actions, probe(touchedDisks(c))...)
 		steps = append(steps, del)
 	}
 
@@ -190,7 +229,7 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 			fmt.Sprintf("-n%d:0:%s", n, end), fmt.Sprintf("-t%d:%s", n, typeCode(*p)), p.Disk))
 	}
 	if len(create.Actions) > 0 {
-		create.Actions = append(create.Actions, run("partprobe"), run("udevadm", "settle"))
+		create.Actions = append(create.Actions, probe(touchedDisks(c))...)
 		steps = append(steps, create)
 	}
 

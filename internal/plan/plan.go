@@ -85,7 +85,7 @@ func Text(steps []Step) string {
 // Build arma el plan completo de la instalación.
 func Build(c config.Config, sys sysinfo.Info) []Step {
 	d := diskSteps(c, sys)
-	steps := d.Steps
+	steps := append([]Step{releaseStep(touchedDisks(c))}, d.Steps...)
 	steps = append(steps, systemSteps(c, sys, d)...)
 	return steps
 }
