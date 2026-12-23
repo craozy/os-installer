@@ -34,7 +34,7 @@ var wms = map[string]wmInfo{
 }
 
 // aurNames traduce el id de la pantalla al nombre real del paquete en el AUR.
-var aurNames = map[string]string{"mangowc": "mangowm-git"}
+var aurNames = map[string]string{"mangowc": "mangowm-git", "zen-browser": "zen-browser-bin"}
 
 var extraPackages = map[string][]string{
 	"bluez": {"bluez", "bluez-utils"},
@@ -90,6 +90,10 @@ func Packages(c config.Config) (repo, aur []string) {
 	}
 	repo = append(repo, wm.portal)
 	for _, id := range c.Packages {
+		if name, ok := aurNames[id]; ok {
+			aur = append(aur, name)
+			continue
+		}
 		if pkgs, ok := extraPackages[id]; ok {
 			repo = append(repo, pkgs...)
 			continue

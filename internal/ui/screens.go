@@ -168,8 +168,8 @@ func (m Model) viewPkgs(w int) string {
 	if m.craft {
 		craftMark = "[x]"
 	}
-	craft := sAccent.Render(craftMark) + " " + sBright.Render("Craft Apps") + sDim.Render(" · la oficina de ArtCraft, todo en una opción") + "  " + tag("AUR", false) +
-		"\n    " + sDim.Render("WordCraft · GridCraft · PdfCraft · DeckCraft (textos, planillas, PDF, slides)")
+	craft := sAccent.Render(craftMark) + " " + sBright.Render("Craft Apps") + sDim.Render(" (oficina de ArtCraft)") + "  " + tag("AUR", false) +
+		"\n    " + sDim.Render("WordCraft · GridCraft · PdfCraft · DeckCraft")
 	if m.pkgCur == 0 {
 		craft = sSel.Width(w).Render(sAccent.Render("›") + craft)
 	} else {

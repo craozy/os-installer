@@ -103,8 +103,12 @@ func TestManualFormatsOnlyMarked(t *testing.T) {
 func TestMangoFromAUR(t *testing.T) {
 	c := baseConfig()
 	c.WM = "mangowc"
+	c.Packages = append(c.Packages, "zen-browser")
 	_, aur := Packages(c)
 	if !has(aur, "mangowm-git") {
 		t.Errorf("MangoWC se instala como mangowm-git desde el AUR, aur=%v", aur)
+	}
+	if !has(aur, "zen-browser-bin") {
+		t.Errorf("Zen Browser se instala como zen-browser-bin desde el AUR, aur=%v", aur)
 	}
 }
