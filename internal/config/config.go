@@ -87,7 +87,7 @@ func (c Config) Validate() error {
 			errs = append(errs, "falta elegir el disco")
 		}
 	case ModeManual:
-		errs = append(errs, manualErrors(c.Parts)...)
+		errs = append(errs, ManualErrors(c.Parts)...)
 	}
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
@@ -95,7 +95,8 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func manualErrors(parts []Partition) []string {
+// ManualErrors devuelve los problemas del particionado manual (vacío si está todo bien).
+func ManualErrors(parts []Partition) []string {
 	var errs []string
 	seen := map[string]bool{}
 	var root, boot *Partition

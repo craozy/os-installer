@@ -1,0 +1,71 @@
+package ui
+
+import (
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/sysinfo"
+)
+
+func press(t *testing.T, m Model, keys ...tea.KeyMsg) Model {
+	t.Helper()
+	for _, k := range keys {
+		next, _ := m.Update(k)
+		m = next.(Model)
+		_ = m.View() // que dibujar nunca falle
+	}
+	return m
+}
+
+var (
+	enter = tea.KeyMsg{Type: tea.KeyEnter}
+	tab   = tea.KeyMsg{Type: tea.KeyTab}
+)
+
+func typeText(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+
+// walkTo avanza con enter hasta llegar a la pantalla pedida.
+func walkTo(t *testing.T, m Model, target stepID) Model {
+	t.Helper()
+	for m.step < target {
+		before := m.step
+		m = press(t, m, enter)
+		if m.step == before {
+			t.Fatalf("no pudo avanzar desde %s: %s", steps[before].Label, m.msg)
+		}
+	}
+	return m
+}
+
+func fillUser(t *testing.T, m Model) Model {
+	return press(t, m, tab, tab, typeText("juan"), tab, typeText("clave"), tab, typeText("clave"), enter)
+}
+
+func TestWalkHappyPath(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m = walkTo(t, m, sUser)
+	m = fillUser(t, m)
+	m = walkTo(t, m, sConfirm)
+	c := m.Config()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("la config debería ser válida: %v", err)
+	}
+	if c.Mode != config.ModeAuto || c.Disk != "/dev/sda" || c.User != "juan" || c.Bootloader != "limine" {
+		t.Errorf("config inesperada: %+v", c)
+	}
+}
+
+func TestWalkDual(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m = walkTo(t, m, sDisk)
+	m = press(t, m, tab) // Junto a Windows
+	m = walkTo(t, m, sUser)
+	m = fillUser(t, m)
+	m = walkTo(t, m, sConfirm)
+	c := m.Config()
+	if c.Mode != config.ModeDual || c.Disk != "/dev/nvme0n1" {
+		t.Errorf("esperaba dual en /dev/nvme0n1, dio modo %v disco %s", c.Mode, c.Disk)
+	}
+}
