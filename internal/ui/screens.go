@@ -164,48 +164,46 @@ func (m Model) viewPkgs(w int) string {
 	var b strings.Builder
 	b.WriteString(sDim.Render("[■] Siempre: ") + sText.Render(basePkgLine) + "\n\n")
 
-	craftMark := "[ ]"
-	if m.craft {
-		craftMark = "[x]"
+	colW := (w - 2) / len(pkgColumns)
+	cur := -1
+	if order := m.pkgOrder(); m.pkgCur < len(order) {
+		cur = order[m.pkgCur]
 	}
-	craft := sAccent.Render(craftMark) + " " + sBright.Render("Craft Apps") + sDim.Render(" (oficina de ArtCraft)") + "  " + tag("AUR", false) +
-		"\n    " + sDim.Render("WordCraft · GridCraft · PdfCraft · DeckCraft")
-	if m.pkgCur == 0 {
-		craft = sSel.Width(w).Render(sAccent.Render("›") + craft)
-	} else {
-		craft = " " + craft
+	var cols []string
+	for c, cats := range pkgColumns {
+		var lines []string
+		for _, cat := range cats {
+			if len(lines) > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, sAccent.Render(strings.ToUpper(cat)))
+			for _, i := range m.pkgLayout()[c] {
+				p := m.pkgs[i]
+				if p.Cat != cat {
+					continue
+				}
+				mark, name := sDim.Render("[ ]"), sText.Render(p.Label)
+				if p.On {
+					mark, name = sAccent.Render("[x]"), sBright.Render(p.Label)
+				}
+				cell := mark + " " + name
+				if t := tag(p.Tag, false); t != "" {
+					cell += " " + t
+				}
+				if i == cur {
+					cell = sSel.Render(sAccent.Render("›") + cell)
+				} else {
+					cell = " " + cell
+				}
+				lines = append(lines, cell)
+				if p.Sub != "" {
+					lines = append(lines, sDim.Width(colW-4).Render("    "+p.Sub))
+				}
+			}
+		}
+		cols = append(cols, lipgloss.NewStyle().Width(colW).Render(strings.Join(lines, "\n")))
 	}
-	b.WriteString(craft + "\n\n")
-
-	colW := (w - 2) / 2
-	var left, right []string
-	half := (len(m.pkgs) + 1) / 2
-	for i, p := range m.pkgs {
-		mark := sDim.Render("[ ]")
-		name := sText.Render(p.Label)
-		if p.On {
-			mark, name = sAccent.Render("[x]"), sBright.Render(p.Label)
-		}
-		cell := mark + " " + name
-		det := sDim.Render(p.Detail)
-		gap := colW - 2 - lipgloss.Width(cell) - lipgloss.Width(det)
-		cell = cell + strings.Repeat(" ", max(gap, 1)) + det
-		if m.pkgCur == i+1 {
-			cell = sSel.Render(sAccent.Render("›") + cell)
-		} else {
-			cell = " " + cell
-		}
-		if i < half {
-			left = append(left, cell)
-		} else {
-			right = append(right, cell)
-		}
-	}
-	cols := lipgloss.JoinHorizontal(lipgloss.Top,
-		lipgloss.NewStyle().Width(colW+1).Render(strings.Join(left, "\n")),
-		" ",
-		lipgloss.NewStyle().Width(colW+1).Render(strings.Join(right, "\n")))
-	b.WriteString(cols + "\n\n")
+	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n\n")
 
 	n := 0
 	for _, p := range m.pkgs {
@@ -213,9 +211,6 @@ func (m Model) viewPkgs(w int) string {
 			n++
 		}
 	}
-	if m.craft {
-		n++
-	}
-	b.WriteString(sDim.Render("Elegidos: ") + sBright.Render(fmt.Sprint(n)) + sDim.Render(" extra · espacio para marcar · ←/→ cambia de columna"))
+	b.WriteString(sDim.Render("Elegidos: ") + sBright.Render(fmt.Sprint(n)) + sDim.Render(" · espacio marca · ←/→ cambia de columna"))
 	return b.String()
 }

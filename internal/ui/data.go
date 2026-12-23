@@ -112,27 +112,37 @@ var fsItems = []item{
 }
 
 type pkgItem struct {
-	ID, Label, Detail string
-	On                bool
+	ID, Label, Cat, Tag, Sub string
+	On                       bool
 }
 
+// pkgColumns es cómo se reparten las categorías en las tres columnas.
+var pkgColumns = [][]string{
+	{"Terminales", "Shells", "Navegadores"},
+	{"Explorador de archivos", "Desarrollo", "Sistema"},
+	{"Oficina", "Multimedia", "Juegos"},
+}
+
+// craftID es el id de Craft Apps: no es un paquete, activa config.CraftApps.
+const craftID = "artcraft"
+
 var pkgDefaults = []pkgItem{
-	{"kitty", "kitty", "terminal", true},
-	{"foot", "foot", "terminal liviana", false},
-	{"fish", "fish", "shell", true},
-	{"zsh", "zsh", "shell", false},
-	{"firefox", "firefox", "navegador", true},
-	{"zen-browser", "zen-browser", "navegador (AUR)", false},
-	{"git", "git", "control de versiones", true},
-	{"neovim", "neovim", "editor", false},
-	{"btop", "btop", "monitor de recursos", true},
-	{"fastfetch", "fastfetch", "info del sistema", true},
-	{"bluez", "bluez", "bluetooth", true},
-	{"folio", "folio", "archivos (Omarchy)", false},
-	{"mpv", "mpv", "videos", false},
-	{"flatpak", "flatpak", "apps en paquetes", false},
-	{"steam", "steam", "juegos", false},
-	{"obs", "obs-studio", "grabar pantalla", false},
+	{ID: "kitty", Label: "kitty", Cat: "Terminales", On: true},
+	{ID: "foot", Label: "foot", Cat: "Terminales"},
+	{ID: "fish", Label: "fish", Cat: "Shells"},
+	{ID: "zsh", Label: "zsh", Cat: "Shells", On: true},
+	{ID: "firefox", Label: "firefox", Cat: "Navegadores"},
+	{ID: "zen-browser", Label: "Zen Browser", Cat: "Navegadores", Tag: "AUR", On: true},
+	{ID: "folio", Label: "folio", Cat: "Explorador de archivos", Tag: "Omarchy", On: true},
+	{ID: "git", Label: "git", Cat: "Desarrollo", On: true},
+	{ID: "neovim", Label: "neovim", Cat: "Desarrollo", On: true},
+	{ID: "btop", Label: "btop", Cat: "Sistema", On: true},
+	{ID: "fastfetch", Label: "fastfetch", Cat: "Sistema"},
+	{ID: "bluez", Label: "bluez (bluetooth)", Cat: "Sistema", On: true},
+	{ID: craftID, Label: "Craft Apps", Cat: "Oficina", Tag: "AUR", Sub: "WordCraft · GridCraft · PdfCraft · DeckCraft"},
+	{ID: "mpv", Label: "mpv", Cat: "Multimedia", On: true},
+	{ID: "obs", Label: "obs-studio", Cat: "Multimedia"},
+	{ID: "steam", Label: "steam", Cat: "Juegos"},
 }
 
 var basePkgLine = "base · linux-firmware · networkmanager · pipewire · sudo · paru"

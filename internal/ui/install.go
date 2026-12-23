@@ -51,12 +51,12 @@ func (m Model) viewConfirm(w int) string {
 	}
 	extras := 0
 	for _, p := range m.pkgs {
-		if p.On {
+		if p.On && p.ID != craftID {
 			extras++
 		}
 	}
 	pk := fmt.Sprintf("%d elegidos", extras)
-	if m.craft {
+	if m.craftOn() {
 		pk += " + Craft Apps (AUR)"
 	}
 	rows := [][2]string{
