@@ -1,0 +1,129 @@
+// Package config guarda todo lo que la persona elige en el instalador.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// DiskMode es la forma de preparar el disco.
+type DiskMode int
+
+const (
+	ModeAuto   DiskMode = iota // borra un disco entero
+	ModeDual                   // usa el espacio libre junto a Windows
+	ModeManual                 // la persona elige cada partición
+)
+
+func (m DiskMode) String() string {
+	switch m {
+	case ModeDual:
+		return "Junto a Windows"
+	case ModeManual:
+		return "Manual"
+	default:
+		return "Automático"
+	}
+}
+
+// Partition es una partición en modo manual.
+type Partition struct {
+	Path    string // /dev/nvme0n1p5 (vacío si es nueva y todavía no existe)
+	Disk    string // /dev/nvme0n1
+	Size    string // texto para mostrar: "1 GB", "libre"
+	FS      string // fat32 btrfs ext4 xfs f2fs swap ntfs
+	Mount   string // "", "/", "/boot", "/home", "/var", "swap"
+	Format  bool
+	Windows bool
+	New     bool // se crea en el espacio libre del disco
+}
+
+// Config es el pedido completo.
+type Config struct {
+	Locale   string // es_AR.UTF-8
+	Keymap   string // latam es us-intl us
+	Timezone string // America/Argentina/Buenos_Aires
+
+	Mode   DiskMode
+	Disk   string // auto y dual: /dev/sda
+	RootFS string // auto y dual: btrfs ext4 xfs f2fs
+	Parts  []Partition
+
+	Bootloader string // limine systemd-boot grub refind
+	Kernel     string // linux-cachyos ...
+	GPU        string // auto nvidia amd-intel vm
+	WM         string // hyprland niri mangowc sway
+
+	Hostname         string
+	FullName         string
+	User             string
+	Password         string
+	SameRootPassword bool
+
+	Packages  []string // ids de paquetes extra (kitty, firefox, folio...)
+	CraftApps bool
+}
+
+var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+
+// Validate revisa que el pedido se pueda instalar.
+func (c Config) Validate() error {
+	var errs []string
+	if c.Hostname == "" {
+		errs = append(errs, "falta el nombre del equipo")
+	}
+	if !userRe.MatchString(c.User) {
+		errs = append(errs, "el usuario tiene que ir en minúsculas, sin espacios")
+	}
+	if c.Password == "" {
+		errs = append(errs, "falta la contraseña")
+	}
+	switch c.Mode {
+	case ModeAuto, ModeDual:
+		if c.Disk == "" {
+			errs = append(errs, "falta elegir el disco")
+		}
+	case ModeManual:
+		errs = append(errs, manualErrors(c.Parts)...)
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+func manualErrors(parts []Partition) []string {
+	var errs []string
+	seen := map[string]bool{}
+	var root, boot *Partition
+	for i := range parts {
+		p := &parts[i]
+		if p.Windows && p.Format {
+			errs = append(errs, fmt.Sprintf("%s es de Windows: no se puede formatear", p.Path))
+		}
+		if p.Mount == "" || p.Mount == "swap" {
+			continue
+		}
+		if seen[p.Mount] {
+			errs = append(errs, p.Mount+" está repetido")
+		}
+		seen[p.Mount] = true
+		switch p.Mount {
+		case "/":
+			root = p
+		case "/boot":
+			boot = p
+		}
+	}
+	if root == nil {
+		errs = append(errs, "falta asignar / (raíz)")
+	}
+	if boot == nil {
+		errs = append(errs, "falta /boot (EFI)")
+	} else if boot.FS != "fat32" {
+		errs = append(errs, "/boot tiene que ser fat32")
+	}
+	return errs
+}
