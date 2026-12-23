@@ -36,6 +36,8 @@ func TestAutoDisk(t *testing.T) {
 		"btrfs subvolume create /mnt/@home",
 		"mount -o subvol=@,compress=zstd,noatime /dev/sda2 /mnt",
 		"mount /dev/sda1 /mnt/boot",
+		"umount -q", // antes de tocar el disco se libera lo que esté montado
+		"partprobe /dev/sda",
 	)
 }
 
