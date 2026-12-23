@@ -229,14 +229,19 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 
 	if has(c.Packages, "folio") {
 		steps = append(steps, Step{Title: "Instalando folio", Actions: []Action{
-			optional(sh("arch-chroot " + Target + " curl -fL -o /tmp/folio.pkg.tar.zst " + FolioURL +
-				" && arch-chroot " + Target + " pacman -U --noconfirm /tmp/folio.pkg.tar.zst")),
+			// Se baja desde afuera a /mnt/var/tmp: arch-chroot arma un /tmp vacío cada vez,
+			// así que lo que se baja en un chroot no lo ve el siguiente.
+			optional(sh("curl -fL -o " + Target + "/var/tmp/folio.pkg.tar.zst " + FolioURL +
+				" && arch-chroot " + Target + " pacman -U --noconfirm /var/tmp/folio.pkg.tar.zst" +
+				" && rm -f " + Target + "/var/tmp/folio.pkg.tar.zst")),
 		}})
 	}
 
 	steps = append(steps, Step{Title: "Terminando", Actions: []Action{
 		run("sync"),
-		run("umount", "-R", Target),
+		// pacman-key deja andando gpg-agent adentro del sistema nuevo y no deja desmontar.
+		optional(chroot("gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all")),
+		sh("umount -R " + Target + " || { sleep 2; umount -R -l " + Target + "; }"),
 	}})
 	return steps
 }
