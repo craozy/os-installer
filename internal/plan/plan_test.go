@@ -48,8 +48,8 @@ func TestBuildHappyPath(t *testing.T) {
 			t.Errorf("falta el paquete %s", p)
 		}
 	}
-	if !has(aur, "wordcraft") {
-		t.Error("falta wordcraft en el AUR")
+	if !has(aur, "wordcraft-bin") {
+		t.Error("falta wordcraft-bin en el AUR")
 	}
 	text := Text(Build(c, sysinfo.Demo()))
 	mustContain(t, text, "pacstrap -K /mnt", "genfstab -U /mnt", "useradd -m -G wheel",

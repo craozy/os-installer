@@ -12,8 +12,9 @@ import (
 // No está en el AUR: el "folio" del AUR es otro programa. Actualizar con cada versión.
 const FolioURL = "https://pkgs.omarchy.org/edge/x86_64/folio-0.4.0-2-x86_64.pkg.tar.zst"
 
-// CraftApps son las apps de oficina de ArtCraft (AUR).
-var CraftApps = []string{"wordcraft", "gridcraft", "pdfcraft", "deckcraft"}
+// CraftApps son las apps de oficina de ArtCraft (AUR), en versión binaria:
+// se bajan ya compiladas de los releases oficiales, sin compilar nada.
+var CraftApps = []string{"wordcraft-bin", "gridcraft-bin", "pdfcraft-bin", "deckcraft-bin"}
 
 var basePackages = []string{
 	"base", "base-devel", "linux-firmware", "networkmanager",
