@@ -55,3 +55,27 @@ func TestRunReal(t *testing.T) {
 		t.Errorf("el último evento debería ser Done sin error: %+v", last)
 	}
 }
+
+func TestRunOptionalFailureContinues(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "despues.txt")
+	steps := []plan.Step{{Title: "Extras", Actions: []plan.Action{
+		{Shell: "exit 1", Optional: true},
+		{WriteFile: file, Content: "ok"},
+	}}}
+	var log bytes.Buffer
+	events := make(chan Event, 10)
+	if err := Run(context.Background(), steps, false, &log, events); err != nil {
+		t.Fatalf("un paso opcional no debería frenar la instalación: %v", err)
+	}
+	close(events)
+	var last Event
+	for e := range events {
+		last = e
+	}
+	if len(last.Warnings) != 1 {
+		t.Errorf("esperaba 1 aviso, hay %v", last.Warnings)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Error("después del paso opcional fallido se tiene que seguir instalando")
+	}
+}

@@ -48,8 +48,8 @@ func TestBuildHappyPath(t *testing.T) {
 			t.Errorf("falta el paquete %s", p)
 		}
 	}
-	if !has(aur, "wordcraft") {
-		t.Error("falta wordcraft en el AUR")
+	if !has(aur, "wordcraft-bin") {
+		t.Error("falta wordcraft-bin en el AUR")
 	}
 	text := Text(Build(c, sysinfo.Demo()))
 	mustContain(t, text, "pacstrap -K /mnt", "genfstab -U /mnt", "useradd -m -G wheel",
@@ -97,5 +97,18 @@ func TestManualFormatsOnlyMarked(t *testing.T) {
 		"mount /dev/sda1 /mnt/home", "bootmgfw.efi")
 	if strings.Contains(text, "mkfs.ext4 -F /dev/sda1") || strings.Contains(text, "mkfs.fat -F32 /dev/nvme0n1p1") {
 		t.Error("formateó una partición marcada para conservar")
+	}
+}
+
+func TestMangoFromAUR(t *testing.T) {
+	c := baseConfig()
+	c.WM = "mangowc"
+	c.Packages = append(c.Packages, "zen-browser")
+	_, aur := Packages(c)
+	if !has(aur, "mangowm-git") {
+		t.Errorf("MangoWC se instala como mangowm-git desde el AUR, aur=%v", aur)
+	}
+	if !has(aur, "zen-browser-bin") {
+		t.Errorf("Zen Browser se instala como zen-browser-bin desde el AUR, aur=%v", aur)
 	}
 }

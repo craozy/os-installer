@@ -122,6 +122,7 @@ var pkgDefaults = []pkgItem{
 	{"fish", "fish", "shell", true},
 	{"zsh", "zsh", "shell", false},
 	{"firefox", "firefox", "navegador", true},
+	{"zen-browser", "zen-browser", "navegador (AUR)", false},
 	{"git", "git", "control de versiones", true},
 	{"neovim", "neovim", "editor", false},
 	{"btop", "btop", "monitor de recursos", true},
@@ -134,7 +135,7 @@ var pkgDefaults = []pkgItem{
 	{"obs", "obs-studio", "grabar pantalla", false},
 }
 
-var basePkgLine = "base · linux-firmware · networkmanager · pipewire · sudo · paru (AUR)"
+var basePkgLine = "base · linux-firmware · networkmanager · pipewire · sudo · paru"
 
 var logo = []string{
 	`                   _          __       ____`,

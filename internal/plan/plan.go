@@ -18,6 +18,7 @@ type Action struct {
 	Argv      []string
 	Shell     string
 	Stdin     string // se pasa al comando; no se muestra en el log (contraseñas)
+	Optional  bool   // si falla, se avisa y la instalación sigue (paquetes extra)
 	WriteFile string
 	Content   string
 	Append    bool
