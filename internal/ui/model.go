@@ -91,8 +91,7 @@ type Model struct {
 
 	// paquetes
 	pkgs   []pkgItem
-	craft  bool
-	pkgCur int // 0 = Craft Apps, 1.. = pkgs
+	pkgCur int // posición en pkgOrder()
 
 	// instalación
 	bar      progress.Model
@@ -194,7 +193,7 @@ func (m Model) Config() config.Config {
 		User:             strings.TrimSpace(m.inputs[2].Value()),
 		Password:         m.inputs[3].Value(),
 		SameRootPassword: m.sameRoot,
-		CraftApps:        m.craft,
+		CraftApps:        m.craftOn(),
 	}
 	switch m.mode {
 	case config.ModeAuto:
@@ -209,7 +208,7 @@ func (m Model) Config() config.Config {
 		c.Parts = append([]config.Partition(nil), m.manual...)
 	}
 	for _, p := range m.pkgs {
-		if p.On {
+		if p.On && p.ID != craftID {
 			c.Packages = append(c.Packages, p.ID)
 		}
 	}
@@ -414,27 +413,78 @@ func isValidUser(u string) bool {
 	return config.Config{Hostname: "x", User: u, Password: "x", Disk: "x"}.Validate() == nil
 }
 
+func (m Model) craftOn() bool {
+	for _, p := range m.pkgs {
+		if p.ID == craftID {
+			return p.On
+		}
+	}
+	return false
+}
+
+// pkgLayout devuelve, por columna, los índices de m.pkgs en el orden en que se ven.
+func (m Model) pkgLayout() [][]int {
+	cols := make([][]int, len(pkgColumns))
+	for c, cats := range pkgColumns {
+		for _, cat := range cats {
+			for i, p := range m.pkgs {
+				if p.Cat == cat {
+					cols[c] = append(cols[c], i)
+				}
+			}
+		}
+	}
+	return cols
+}
+
+// pkgOrder es la lista plana: columna 1 de arriba abajo, después la 2 y la 3.
+func (m Model) pkgOrder() []int {
+	var order []int
+	for _, col := range m.pkgLayout() {
+		order = append(order, col...)
+	}
+	return order
+}
+
 func (m Model) pkgKey(key string) Model {
-	n := len(m.pkgs) + 1
+	order := m.pkgOrder()
+	n := len(order)
+	if n == 0 {
+		return m
+	}
+	// Columna y fila de la posición actual, para moverse de costado.
+	cols := m.pkgLayout()
+	col, row, start := 0, 0, 0
+	for c, items := range cols {
+		if m.pkgCur < start+len(items) {
+			col, row = c, m.pkgCur-start
+			break
+		}
+		start += len(items)
+	}
+	jump := func(to int) {
+		if to < 0 || to >= len(cols) || len(cols[to]) == 0 {
+			return
+		}
+		s := 0
+		for c := 0; c < to; c++ {
+			s += len(cols[c])
+		}
+		m.pkgCur = s + min(row, len(cols[to])-1)
+	}
 	switch key {
 	case "up", "k":
 		m.pkgCur = (m.pkgCur + n - 1) % n
 	case "down", "j":
 		m.pkgCur = (m.pkgCur + 1) % n
 	case "left", "h":
-		if half := (len(m.pkgs) + 1) / 2; m.pkgCur > half {
-			m.pkgCur -= half
-		}
+		jump(col - 1)
 	case "right", "l":
-		if half := (len(m.pkgs) + 1) / 2; m.pkgCur > 0 && m.pkgCur <= half && m.pkgCur+half < n {
-			m.pkgCur += half
-		}
+		jump(col + 1)
 	case " ", "x":
-		if m.pkgCur == 0 {
-			m.craft = !m.craft
-		} else {
-			m.pkgs[m.pkgCur-1].On = !m.pkgs[m.pkgCur-1].On
-		}
+		m.pkgs = append([]pkgItem(nil), m.pkgs...)
+		i := order[m.pkgCur]
+		m.pkgs[i].On = !m.pkgs[i].On
 	}
 	return m
 }
