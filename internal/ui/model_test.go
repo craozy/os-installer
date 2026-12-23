@@ -145,3 +145,34 @@ func TestDefaultPackages(t *testing.T) {
 		}
 	}
 }
+
+func TestWalkDesktopShell(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m = walkTo(t, m, sShell)
+	m = press(t, m, tea.KeyMsg{Type: tea.KeyDown}) // DankMaterialShell
+	m = walkTo(t, m, sUser)
+	m = fillUser(t, m)
+	m = walkTo(t, m, sConfirm)
+	c := m.Config()
+	if c.DesktopShell != "dms" {
+		t.Fatalf("esperaba dms, dio %q", c.DesktopShell)
+	}
+	text := plan.Text(plan.Build(c, m.sys))
+	for _, want := range []string{"dux-shell", "dms run", "Shell del escritorio"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("falta %q en el plan", want)
+		}
+	}
+	if repo, _ := plan.Packages(c); contains2(repo, "waybar") {
+		t.Error("con una shell elegida no hace falta waybar")
+	}
+}
+
+func contains2(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

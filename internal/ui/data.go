@@ -18,6 +18,7 @@ const (
 	sKernel
 	sGPU
 	sWM
+	sShell
 	sUser
 	sPkgs
 	sConfirm
@@ -37,6 +38,7 @@ var steps = [numSteps]stepInfo{
 	sKernel:  {"Kernel", "Kernel", "El corazón del sistema. CachyOS trae varias versiones optimizadas."},
 	sGPU:     {"Drivers de video", "Drivers de video", "Los drivers de tu placa de video."},
 	sWM:      {"Entorno", "Entorno de ventanas (tiling · Wayland)", "Las ventanas se acomodan solas en mosaico, sin superponerse."},
+	sShell:   {"Shell", "Shell del escritorio", "Una shell trae su barra, menús, avisos y toda su configuración. Se instala al final, cuando ya está todo lo demás."},
 	sUser:    {"Usuario", "Tu usuario", "Con este usuario vas a iniciar sesión. El usuario va en minúsculas."},
 	sPkgs:    {"Paquetes", "Paquetes extra", "Marcá solo lo que vas a usar. Lo demás se puede instalar después con pacman."},
 	sConfirm: {"Confirmar", "Revisá antes de instalar", "Hasta acá no se tocó nada. Si algo está mal, volvé con esc."},
@@ -102,6 +104,14 @@ var wmItems = []item{
 	{Label: "Niri", Detail: "ventanas en columnas con scroll horizontal", Tag: "Wayland", Value: "niri"},
 	{Label: "MangoWC", Detail: "liviano, basado en dwl", Tag: "Wayland", Value: "mangowc"},
 	{Label: "Sway", Detail: "usa la config de i3, muy estable", Tag: "Wayland", Value: "sway"},
+}
+
+// shellItems: el Value es el id de plan.DesktopShells ("none" = ninguna).
+var shellItems = []item{
+	{Label: "Ninguna", Detail: "lo mínimo: waybar (barra), fuzzel (lanzador) y mako (avisos)", Tag: "sugerido", Value: "none"},
+	{Label: "DankMaterialShell", Detail: "Material Design, muy completa", Tag: "repo oficial", Value: "dms"},
+	{Label: "Caelestia", Detail: "estilo propio, con muchas animaciones", Tag: "AUR", Value: "caelestia"},
+	{Label: "Serpantinum", Detail: "shell completa: audio, grabación de pantalla y temas", Tag: "GitHub", Value: "serpantinum"},
 }
 
 var fsItems = []item{

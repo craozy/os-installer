@@ -59,6 +59,9 @@ type Config struct {
 	GPU        string // auto nvidia amd-intel vm
 	WM         string // hyprland niri mangowc sway
 
+	// DesktopShell es la shell del escritorio: none dms caelestia serpantinum.
+	DesktopShell string
+
 	Hostname         string
 	FullName         string
 	User             string

@@ -115,7 +115,16 @@ func (m Model) viewList(w int) string {
 		if m.step == sBoot && it.Value == "systemd-boot" && win {
 			it.Tag, it.Warn = "no ve Windows", true
 		}
-		rows = append(rows, optionRow(w, i == l.sel, it.Label, it.Detail, it.Tag, it.Warn))
+		if m.step == sShell && !m.shellOK(i) {
+			rows = append(rows, sDim.Faint(true).Render("  ( ) "+it.Label)+"  "+tag("no anda con "+m.lists[sWM].items[m.lists[sWM].sel].Label, true)+
+				"\n      "+sDim.Faint(true).Render(it.Detail))
+			continue
+		}
+		sel := i == l.sel
+		if m.step == sShell {
+			sel = it.Value == m.shellValue()
+		}
+		rows = append(rows, optionRow(w, sel, it.Label, it.Detail, it.Tag, it.Warn))
 	}
 	if m.step == sBoot && win {
 		rows = append(rows, "", sViolet.Render("i Se encontró Windows: con Limine, GRUB y rEFInd se agrega al menú de arranque."))
