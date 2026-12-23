@@ -145,6 +145,20 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 	copy(parts, c.Parts)
 
 	// Particiones nuevas: cada una usa el espacio libre que queda en su disco.
+	// Primero se borran las particiones marcadas, para liberar su espacio.
+	var steps []Step
+	del := Step{Title: "Borrando particiones"}
+	for _, p := range parts {
+		if p.Delete && !p.Windows && !p.New {
+			disk, n := splitPart(p.Path)
+			del.Actions = append(del.Actions, run("sgdisk", fmt.Sprintf("-d%d", n), disk))
+		}
+	}
+	if len(del.Actions) > 0 {
+		del.Actions = append(del.Actions, run("partprobe"), run("udevadm", "settle"))
+		steps = append(steps, del)
+	}
+
 	// Primero las de tamaño fijo y al final las que usan "todo lo libre".
 	create := Step{Title: "Creando particiones nuevas"}
 	next := map[string]int{}
@@ -175,7 +189,6 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 		create.Actions = append(create.Actions, run("sgdisk",
 			fmt.Sprintf("-n%d:0:%s", n, end), fmt.Sprintf("-t%d:%s", n, typeCode(*p)), p.Disk))
 	}
-	var steps []Step
 	if len(create.Actions) > 0 {
 		create.Actions = append(create.Actions, run("partprobe"), run("udevadm", "settle"))
 		steps = append(steps, create)
@@ -183,7 +196,7 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 
 	format := Step{Title: "Formateando particiones"}
 	for _, p := range parts {
-		if p.Format && !p.Windows {
+		if p.Format && !p.Windows && !p.Delete {
 			format.Actions = append(format.Actions, mkfs(p.Path, p.FS))
 		}
 	}
@@ -195,6 +208,9 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 	mount := Step{Title: "Montando el sistema nuevo"}
 	var others []config.Partition
 	for _, p := range parts {
+		if p.Delete {
+			continue
+		}
 		switch p.Mount {
 		case "/":
 			res.RootDev, res.RootFS = p.Path, p.FS

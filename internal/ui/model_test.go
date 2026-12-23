@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/plan"
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
 
@@ -108,5 +109,26 @@ func TestWalkManualEmptyDisk(t *testing.T) {
 	m = walkTo(t, m, sConfirm)
 	if err := m.Config().Validate(); err != nil {
 		t.Fatalf("la config manual debería ser válida: %v", err)
+	}
+}
+
+func TestWalkManualDeleteAndTypedSize(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m = walkTo(t, m, sDisk)
+	down := tea.KeyMsg{Type: tea.KeyDown}
+	key := func(s string) tea.KeyMsg { return typeText(s) }
+	m = press(t, m, tab, tab, down, down, down, down, down)       // sda1
+	m = press(t, m, key("d"), down, key("n"))                     // borrar sda1, /boot 1 GB
+	m = press(t, m, down, key("n"), key("s"), key("50"), enter)   // / de 50 GB
+	m = press(t, m, down, key("n"), key("m"), key("m"), key("m")) // /home con el resto
+	c := m.Config()
+	if err := config.ManualErrors(c.Parts); len(err) > 0 {
+		t.Fatalf("el particionado debería ser válido: %v", err)
+	}
+	text := plan.Text(plan.Build(c, m.sys))
+	for _, want := range []string{"sgdisk -d1 /dev/sda", "-n3:0:+50G", "mkfs.fat -F32 /dev/sda2", "mount /dev/sda4 /mnt/home"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("falta %q en el plan", want)
+		}
 	}
 }

@@ -80,6 +80,9 @@ type Model struct {
 	fs        choice
 	manual    []config.Partition
 	manualCur int
+	sizeEdit  bool
+	sizePart  int
+	sizeInput textinput.Model
 
 	// usuario
 	inputs   []textinput.Model
@@ -139,6 +142,8 @@ func New(sys sysinfo.Info, opts Options) Model {
 		}
 	}
 	m.manual = initialManual(sys)
+	m.sizeInput = textinput.New()
+	m.sizeInput.Prompt, m.sizeInput.Placeholder, m.sizeInput.Width, m.sizeInput.CharLimit = "", "resto", 5, 5
 
 	fields := []struct {
 		ph, val string
@@ -242,6 +247,10 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		return m, nil
+	}
+
+	if m.step == sDisk && m.sizeEdit {
+		return m.sizeKey(k)
 	}
 
 	// El filtro de zona horaria se come las teclas mientras está activo.

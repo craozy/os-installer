@@ -39,6 +39,8 @@ type Partition struct {
 	Windows bool
 	New     bool // se crea en el espacio libre del disco
 	SizeGB  int  // solo para nuevas: tamaño en GB; 0 = todo lo que queda libre
+	Delete  bool // solo para existentes: se borra antes de crear las nuevas
+	Bytes   int64
 }
 
 // Config es el pedido completo.
@@ -102,10 +104,10 @@ func ManualErrors(parts []Partition) []string {
 	var root, boot *Partition
 	for i := range parts {
 		p := &parts[i]
-		if p.Windows && p.Format {
-			errs = append(errs, fmt.Sprintf("%s es de Windows: no se puede formatear", p.Path))
+		if p.Windows && (p.Format || p.Delete) {
+			errs = append(errs, fmt.Sprintf("%s es de Windows: no se puede formatear ni borrar", p.Path))
 		}
-		if p.Mount == "" || p.Mount == "swap" {
+		if p.Delete || p.Mount == "" || p.Mount == "swap" {
 			continue
 		}
 		if seen[p.Mount] {

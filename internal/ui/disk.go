@@ -2,7 +2,10 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -25,7 +28,7 @@ func initialManual(sys sysinfo.Info) []config.Partition {
 				fs = "—"
 			}
 			parts = append(parts, config.Partition{
-				Path: p.Path, Disk: d.Path, Size: p.Size, FS: fs, Windows: p.IsWindows,
+				Path: p.Path, Disk: d.Path, Size: p.Size, FS: fs, Windows: p.IsWindows, Bytes: p.SizeBytes,
 			})
 		}
 	}
@@ -152,7 +155,7 @@ func (m Model) freeBytes(disk string) int64 {
 	if !ok {
 		return 0
 	}
-	free := d.FreeBytes
+	free := m.baseFree(disk, d.FreeBytes)
 	for _, p := range m.manual {
 		if p.Disk != disk || !p.New {
 			continue
@@ -168,13 +171,64 @@ func (m Model) freeBytes(disk string) int64 {
 // restBytes es el tamaño de la partición nueva que usa "el resto" de un disco.
 func (m Model) restBytes(disk string) int64 {
 	d, _ := m.sys.Disk(disk)
-	free := d.FreeBytes
+	free := m.baseFree(disk, d.FreeBytes)
 	for _, p := range m.manual {
 		if p.Disk == disk && p.New && p.SizeGB > 0 {
 			free -= int64(p.SizeGB) << 30
 		}
 	}
 	return max(free, 0)
+}
+
+// baseFree es el libre del disco más lo que dejan las particiones marcadas para borrar.
+func (m Model) baseFree(disk string, free int64) int64 {
+	for _, p := range m.manual {
+		if p.Disk == disk && p.Delete {
+			free += p.Bytes
+		}
+	}
+	return free
+}
+
+// sizeKey maneja el campo donde se escribe el tamaño en GB.
+func (m Model) sizeKey(k tea.KeyMsg) (Model, tea.Cmd) {
+	switch k.String() {
+	case "esc":
+		m.sizeEdit = false
+		return m, nil
+	case "enter":
+		m.manual = append([]config.Partition(nil), m.manual...)
+		p := &m.manual[m.sizePart]
+		v := strings.TrimSpace(m.sizeInput.Value())
+		if v == "" || v == "0" {
+			p.SizeGB, p.Size = 0, sizeLabel(0)
+			m.sizeEdit = false
+			return m, nil
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			m.msg = "Escribí un número de GB, por ejemplo 50 (vacío = todo el resto)."
+			return m, nil
+		}
+		avail := m.restBytes(p.Disk) + int64(p.SizeGB)<<30
+		if int64(n)<<30 > avail {
+			m.msg = fmt.Sprintf("En %s quedan %s libres.", p.Disk, sysinfo.HumanSize(avail))
+			return m, nil
+		}
+		p.SizeGB, p.Size = n, sizeLabel(n)
+		m.sizeEdit, m.msg = false, ""
+		return m, nil
+	}
+	if k.Type == tea.KeyRunes {
+		for _, r := range k.Runes {
+			if r < '0' || r > '9' {
+				return m, nil // solo números
+			}
+		}
+	}
+	var cmd tea.Cmd
+	m.sizeInput, cmd = m.sizeInput.Update(k)
+	return m, cmd
 }
 
 func (m Model) manualKey(key string) Model {
@@ -225,6 +279,10 @@ func (m Model) manualKey(key string) Model {
 		return m
 	}
 	p := &m.manual[r.part]
+	if p.Delete && key != "d" && strings.Contains("fmxs ", key) {
+		m.msg = "Esta partición se va a borrar: tocá d para conservarla."
+		return m
+	}
 	switch key {
 	case "f":
 		p.FS = cycle(fsCycle, p.FS)
@@ -241,31 +299,33 @@ func (m Model) manualKey(key string) Model {
 		}
 	case "s":
 		if p.New {
-			p.SizeGB = cycleInt(sizeCycle, p.SizeGB)
-			p.Size = sizeLabel(p.SizeGB)
+			m.sizeEdit, m.sizePart = true, r.part
+			m.sizeInput.SetValue("")
+			if p.SizeGB > 0 {
+				m.sizeInput.SetValue(strconv.Itoa(p.SizeGB))
+			}
+			m.sizeInput.CursorEnd()
+			m.sizeInput.Focus()
 		} else {
 			m.msg = "Solo se puede cambiar el tamaño de las particiones nuevas."
 		}
 	case "d":
-		if p.New {
+		switch {
+		case p.New:
 			m.manual = append(m.manual[:r.part], m.manual[r.part+1:]...)
-		} else {
-			m.msg = "Solo se pueden borrar las particiones nuevas. Las que ya existen se conservan."
+		case p.Windows:
+			m.msg = "Las particiones de Windows no se borran desde el instalador."
+		default:
+			p.Delete = !p.Delete
+			if p.Delete {
+				p.Mount, p.Format = "", false
+			}
 		}
 	}
 	return m
 }
 
 func cycle(list []string, v string) string {
-	for i, x := range list {
-		if x == v {
-			return list[(i+1)%len(list)]
-		}
-	}
-	return list[0]
-}
-
-func cycleInt(list []int, v int) int {
 	for i, x := range list {
 		if x == v {
 			return list[(i+1)%len(list)]
@@ -441,12 +501,19 @@ func (m Model) viewManual(w int) string {
 		if p.Windows {
 			name += " (Win)"
 		}
-		line = fmt.Sprintf("%-16s %-13s %-7s %-7s %s", name, size, p.FS, mount, fmtTxt)
+		fs := p.FS
+		if p.Delete {
+			fs, mount, fmtTxt = "—", "—", "se borra"
+		}
+		if m.sizeEdit && r.part == m.sizePart {
+			size = m.sizeInput.View() + " GB"
+		}
+		line = fmt.Sprintf("%-16s %-13s %-7s %-7s %s", name, size, fs, mount, fmtTxt)
 		if selected {
 			line = sSel.Width(w).Render(sAccent.Render("› ") + sBright.Render(line))
 		} else {
 			style := sText
-			if p.Windows && p.Format {
+			if (p.Windows && p.Format) || p.Delete {
 				style = sWarn
 			}
 			line = "  " + style.Render(line)
@@ -466,6 +533,10 @@ func (m Model) viewManual(w int) string {
 		checks = append(checks, sViolet.Render("i Windows detectado: se agrega al menú de arranque"))
 	}
 	b.WriteString(strings.Join(checks, "\n") + "\n")
-	b.WriteString(sDim.Render("n nueva · d borrar · f formato · m montar · x formatear · s tamaño"))
+	if m.sizeEdit {
+		b.WriteString(sAccent.Render("Tamaño en GB + enter (vacío = el resto) · esc cancela"))
+	} else {
+		b.WriteString(sDim.Render("n nueva · d borrar · f formato · m montar · x formatear · s tamaño"))
+	}
 	return b.String()
 }
