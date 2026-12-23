@@ -3,7 +3,7 @@ package ui
 import "github.com/charmbracelet/lipgloss"
 
 const (
-	cAccent = lipgloss.Color("#2dd4bf")
+	cAccent = lipgloss.Color("#ff79c6") // rosa chicle
 	cViolet = lipgloss.Color("#b4a0ff")
 	cWarn   = lipgloss.Color("#ff9b7a")
 	cOK     = lipgloss.Color("#7ee787")

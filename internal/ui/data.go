@@ -130,11 +130,17 @@ type pkgItem struct {
 var pkgColumns = [][]string{
 	{"Terminales", "Shells", "Navegadores"},
 	{"Explorador de archivos", "Desarrollo", "Sistema"},
-	{"Oficina", "Multimedia", "Juegos"},
+	{"Oficina", "Multimedia", "Juegos", "IA"},
 }
 
 // craftID es el id de Craft Apps: no es un paquete, activa config.CraftApps.
 const craftID = "artcraft"
+
+// engramID es Engram: solo se puede marcar si hay algún agente de IA elegido.
+const engramID = "engram"
+
+// aiAgents son los paquetes de IA que Engram sabe configurar.
+var aiAgents = []string{"claude", "opencode", "codex"}
 
 var pkgDefaults = []pkgItem{
 	{ID: "kitty", Label: "kitty", Cat: "Terminales", On: true},
@@ -153,6 +159,10 @@ var pkgDefaults = []pkgItem{
 	{ID: "mpv", Label: "mpv", Cat: "Multimedia", On: true},
 	{ID: "obs", Label: "obs-studio", Cat: "Multimedia"},
 	{ID: "steam", Label: "steam", Cat: "Juegos"},
+	{ID: "claude", Label: "Claude Code", Cat: "IA", Tag: "AUR"},
+	{ID: "opencode", Label: "OpenCode", Cat: "IA"},
+	{ID: "codex", Label: "Codex", Cat: "IA"},
+	{ID: engramID, Label: "Engram", Cat: "IA", Tag: "AUR", Sub: "memoria compartida para los agentes"},
 }
 
 var basePkgLine = "base · linux-firmware · networkmanager · pipewire · sudo · paru"

@@ -176,3 +176,25 @@ func contains2(list []string, s string) bool {
 	}
 	return false
 }
+
+func TestEngramNeedsAnAgent(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m.step = sPkgs
+	toggle := func(id string) {
+		for pos, i := range m.pkgOrder() {
+			if m.pkgs[i].ID == id {
+				m.pkgCur = pos
+			}
+		}
+		m = press(t, m, typeText(" "))
+	}
+	toggle(engramID)
+	if contains2(m.Config().Packages, "engram") {
+		t.Fatal("sin agentes, Engram no se puede marcar")
+	}
+	toggle("claude")
+	toggle(engramID)
+	if p := m.Config().Packages; !contains2(p, "engram") || !contains2(p, "claude") {
+		t.Fatalf("con Claude Code, Engram se tiene que poder marcar: %v", p)
+	}
+}
