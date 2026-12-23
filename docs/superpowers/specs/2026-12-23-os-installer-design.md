@@ -87,6 +87,9 @@ prender el horno.
      y no deja seguir.
    - Manual: usa las particiones que armó la persona. Solo formatea las
      marcadas "formatear". Valida que exista `/` y que `/boot` sea fat32.
+     Las particiones de Windows se muestran con la etiqueta "Windows",
+     vienen marcadas "conservar" y no se pueden borrar desde la tabla. Si la
+     persona marca una para formatear, aparece un aviso en rojo.
 2. Monta todo en `/mnt`.
 3. `pacstrap` con: base, linux-firmware, networkmanager, pipewire, sudo, paru,
    el kernel elegido (+ headers), el gestor de arranque, los drivers, el
@@ -96,8 +99,11 @@ prender el horno.
    usuario (grupo wheel), contraseñas, sudo para wheel, zram y servicios
    (NetworkManager y el inicio de sesión).
 6. Instala y configura el gestor de arranque elegido (Limine, systemd-boot,
-   GRUB o rEFInd). En dual boot, además agrega una entrada "Windows" que
-   salta al `bootmgfw.efi` de la EFI de Windows:
+   GRUB o rEFInd).
+   **Detección de Windows en cualquier modo**: al terminar, se buscan en
+   todos los discos las particiones EFI que tengan
+   `EFI/Microsoft/Boot/bootmgfw.efi` y que no se hayan formateado. Si aparece
+   una, se agrega una entrada "Windows" que salta a ese `bootmgfw.efi`:
    - Limine: entrada `efi` que apunta a la EFI de Windows por su UUID.
    - GRUB: `os-prober` activado en `/etc/default/grub`.
    - rEFInd: lo detecta solo.

@@ -1,0 +1,225 @@
+package plan
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/sysinfo"
+)
+
+// diskResult es lo que el resto del plan necesita saber del disco.
+type diskResult struct {
+	Steps   []Step
+	RootDev string
+	RootFS  string
+	ESPDev  string
+	ESPDisk string
+	ESPNum  int
+	Subvol  bool // raíz en el subvolumen @ de btrfs
+	Wiped   string
+}
+
+func diskSteps(c config.Config, sys sysinfo.Info) diskResult {
+	switch c.Mode {
+	case config.ModeDual:
+		disk, _ := sys.Disk(c.Disk)
+		n := disk.MaxPartNum() + 1
+		return newLayout(c.Disk, c.RootFS, n, false)
+	case config.ModeManual:
+		return manualLayout(c, sys)
+	default:
+		r := newLayout(c.Disk, c.RootFS, 1, true)
+		r.Wiped = c.Disk
+		return r
+	}
+}
+
+// newLayout crea EFI (1 GB) + raíz. Con wipe borra antes la tabla de particiones.
+func newLayout(disk, fs string, n int, wipe bool) diskResult {
+	m := n + 1
+	esp, root := sysinfo.PartPath(disk, n), sysinfo.PartPath(disk, m)
+	part := Step{Title: "Particionando " + disk}
+	if wipe {
+		part.Actions = append(part.Actions, run("sgdisk", "--zap-all", disk))
+	}
+	part.Actions = append(part.Actions,
+		run("sgdisk",
+			fmt.Sprintf("-n%d:0:+1G", n), fmt.Sprintf("-t%d:ef00", n), fmt.Sprintf("-c%d:EFI-CachyOS", n),
+			fmt.Sprintf("-n%d:0:0", m), fmt.Sprintf("-t%d:8300", m), fmt.Sprintf("-c%d:cachyos", m),
+			disk),
+		run("partprobe", disk),
+		run("udevadm", "settle"),
+	)
+	format := Step{Title: "Formateando particiones", Actions: []Action{mkfs(esp, "fat32"), mkfs(root, fs)}}
+	mount := Step{Title: "Montando el sistema nuevo"}
+	mount.Actions = append(mount.Actions, mountRoot(root, fs, true)...)
+	mount.Actions = append(mount.Actions,
+		run("mkdir", "-p", Target+"/boot"),
+		run("mount", esp, Target+"/boot"),
+	)
+	return diskResult{
+		Steps:   []Step{part, format, mount},
+		RootDev: root, RootFS: fs, ESPDev: esp, ESPDisk: disk, ESPNum: n,
+		Subvol: fs == "btrfs",
+	}
+}
+
+func mkfs(dev, fs string) Action {
+	switch fs {
+	case "fat32":
+		return run("mkfs.fat", "-F32", dev)
+	case "btrfs":
+		return run("mkfs.btrfs", "-f", "-L", "cachyos", dev)
+	case "xfs":
+		return run("mkfs.xfs", "-f", dev)
+	case "f2fs":
+		return run("mkfs.f2fs", "-f", dev)
+	case "swap":
+		return run("mkswap", dev)
+	default:
+		return run("mkfs.ext4", "-F", dev)
+	}
+}
+
+const btrfsOpts = "compress=zstd,noatime"
+
+// mountRoot monta la raíz en /mnt. Con btrfs y subvols crea @, @home, @cache y @log.
+func mountRoot(dev, fs string, subvols bool) []Action {
+	if fs != "btrfs" {
+		return []Action{run("mount", dev, Target)}
+	}
+	if !subvols {
+		return []Action{run("mount", "-o", btrfsOpts, dev, Target)}
+	}
+	vols := []struct{ name, dir string }{{"@home", "/home"}, {"@cache", "/var/cache"}, {"@log", "/var/log"}}
+	acts := []Action{
+		run("mount", dev, Target),
+		run("btrfs", "subvolume", "create", Target+"/@"),
+	}
+	for _, v := range vols {
+		acts = append(acts, run("btrfs", "subvolume", "create", Target+"/"+v.name))
+	}
+	acts = append(acts,
+		run("umount", Target),
+		run("mount", "-o", "subvol=@,"+btrfsOpts, dev, Target),
+	)
+	for _, v := range vols {
+		acts = append(acts,
+			run("mkdir", "-p", Target+v.dir),
+			run("mount", "-o", "subvol="+v.name+","+btrfsOpts, dev, Target+v.dir),
+		)
+	}
+	return acts
+}
+
+// splitPart separa "/dev/nvme0n1p5" en ("/dev/nvme0n1", 5).
+func splitPart(path string) (string, int) {
+	i := len(path)
+	for i > 0 && path[i-1] >= '0' && path[i-1] <= '9' {
+		i--
+	}
+	n, _ := strconv.Atoi(path[i:])
+	base := path[:i]
+	if strings.HasSuffix(base, "p") && len(base) > 1 && base[len(base)-2] >= '0' && base[len(base)-2] <= '9' {
+		base = base[:len(base)-1]
+	}
+	return base, n
+}
+
+func typeCode(p config.Partition) string {
+	switch {
+	case p.Mount == "/boot":
+		return "ef00"
+	case p.FS == "swap":
+		return "8200"
+	default:
+		return "8300"
+	}
+}
+
+func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
+	parts := make([]config.Partition, len(c.Parts))
+	copy(parts, c.Parts)
+
+	// Particiones nuevas: cada una usa el espacio libre que queda en su disco.
+	// Primero las de tamaño fijo y al final las que usan "todo lo libre".
+	create := Step{Title: "Creando particiones nuevas"}
+	next := map[string]int{}
+	order := make([]int, 0, len(parts))
+	for i := range parts {
+		if parts[i].New && parts[i].SizeGB > 0 {
+			order = append(order, i)
+		}
+	}
+	for i := range parts {
+		if parts[i].New && parts[i].SizeGB == 0 {
+			order = append(order, i)
+		}
+	}
+	for _, i := range order {
+		p := &parts[i]
+		if _, ok := next[p.Disk]; !ok {
+			d, _ := sys.Disk(p.Disk)
+			next[p.Disk] = d.MaxPartNum() + 1
+		}
+		n := next[p.Disk]
+		next[p.Disk]++
+		p.Path = sysinfo.PartPath(p.Disk, n)
+		end := "0"
+		if p.SizeGB > 0 {
+			end = fmt.Sprintf("+%dG", p.SizeGB)
+		}
+		create.Actions = append(create.Actions, run("sgdisk",
+			fmt.Sprintf("-n%d:0:%s", n, end), fmt.Sprintf("-t%d:%s", n, typeCode(*p)), p.Disk))
+	}
+	var steps []Step
+	if len(create.Actions) > 0 {
+		create.Actions = append(create.Actions, run("partprobe"), run("udevadm", "settle"))
+		steps = append(steps, create)
+	}
+
+	format := Step{Title: "Formateando particiones"}
+	for _, p := range parts {
+		if p.Format && !p.Windows {
+			format.Actions = append(format.Actions, mkfs(p.Path, p.FS))
+		}
+	}
+	if len(format.Actions) > 0 {
+		steps = append(steps, format)
+	}
+
+	res := diskResult{}
+	mount := Step{Title: "Montando el sistema nuevo"}
+	var others []config.Partition
+	for _, p := range parts {
+		switch p.Mount {
+		case "/":
+			res.RootDev, res.RootFS = p.Path, p.FS
+			mount.Actions = append(mount.Actions, mountRoot(p.Path, p.FS, false)...)
+		case "":
+		default:
+			others = append(others, p)
+		}
+	}
+	sort.Slice(others, func(i, j int) bool {
+		return strings.Count(others[i].Mount, "/") < strings.Count(others[j].Mount, "/")
+	})
+	for _, p := range others {
+		if p.Mount == "swap" {
+			mount.Actions = append(mount.Actions, run("swapon", p.Path))
+			continue
+		}
+		mount.Actions = append(mount.Actions,
+			run("mkdir", "-p", Target+p.Mount),
+			run("mount", p.Path, Target+p.Mount))
+		if p.Mount == "/boot" {
+			res.ESPDev = p.Path
+			res.ESPDisk, res.ESPNum = splitPart(p.Path)
+		}
+	}
+	res.Steps = append(steps, mount)
+	return res
+}

@@ -1,0 +1,281 @@
+package plan
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/sysinfo"
+)
+
+// FolioURL es el paquete de folio (explorador de archivos de Omarchy).
+// No está en el AUR: el "folio" del AUR es otro programa. Actualizar con cada versión.
+const FolioURL = "https://pkgs.omarchy.org/edge/x86_64/folio-0.4.0-2-x86_64.pkg.tar.zst"
+
+// CraftApps son las apps de oficina de ArtCraft (AUR).
+var CraftApps = []string{"wordcraft", "gridcraft", "pdfcraft", "deckcraft"}
+
+var basePackages = []string{
+	"base", "base-devel", "linux-firmware", "networkmanager",
+	"pipewire", "pipewire-pulse", "wireplumber", "sudo", "paru",
+	"zram-generator", "greetd", "greetd-tuigreet", "dosfstools",
+	"waybar", "fuzzel", "mako",
+}
+
+var keymaps = map[string]string{"latam": "la-latin1", "es": "es", "us-intl": "us-acentos", "us": "us"}
+
+type wmInfo struct{ pkg, portal, cmd string }
+
+var wms = map[string]wmInfo{
+	"hyprland": {"hyprland", "xdg-desktop-portal-hyprland", "Hyprland"},
+	"niri":     {"niri", "xdg-desktop-portal-gnome", "niri-session"},
+	"mangowc":  {"", "xdg-desktop-portal-wlr", "mango"}, // mangowc va por paru
+	"sway":     {"sway", "xdg-desktop-portal-wlr", "sway"},
+}
+
+var extraPackages = map[string][]string{
+	"bluez": {"bluez", "bluez-utils"},
+	"obs":   {"obs-studio"},
+	"folio": nil, // se instala aparte, con FolioURL
+}
+
+// Packages devuelve los paquetes de los repos (pacstrap) y los que van por paru.
+func Packages(c config.Config) (repo, aur []string) {
+	repo = append(repo, basePackages...)
+	repo = append(repo, c.Kernel, c.Kernel+"-headers")
+	switch c.RootFS {
+	case "btrfs":
+		repo = append(repo, "btrfs-progs")
+	case "xfs":
+		repo = append(repo, "xfsprogs")
+	case "f2fs":
+		repo = append(repo, "f2fs-tools")
+	}
+	for _, p := range c.Parts {
+		switch p.FS {
+		case "btrfs":
+			repo = appendOnce(repo, "btrfs-progs")
+		case "xfs":
+			repo = appendOnce(repo, "xfsprogs")
+		case "f2fs":
+			repo = appendOnce(repo, "f2fs-tools")
+		}
+	}
+	switch c.Bootloader {
+	case "limine":
+		repo = append(repo, "limine", "efibootmgr")
+	case "grub":
+		repo = append(repo, "grub", "efibootmgr", "os-prober")
+	case "refind":
+		repo = append(repo, "refind")
+	}
+	switch c.GPU {
+	case "nvidia":
+		repo = append(repo, "nvidia-open-dkms", "nvidia-utils")
+	case "amd-intel":
+		repo = append(repo, "mesa", "vulkan-radeon", "vulkan-intel")
+	case "vm":
+		repo = append(repo, "mesa")
+	default:
+		repo = append(repo, "chwd")
+	}
+	wm := wms[c.WM]
+	if wm.pkg != "" {
+		repo = append(repo, wm.pkg)
+	} else {
+		aur = append(aur, c.WM)
+	}
+	repo = append(repo, wm.portal)
+	for _, id := range c.Packages {
+		if pkgs, ok := extraPackages[id]; ok {
+			repo = append(repo, pkgs...)
+			continue
+		}
+		repo = append(repo, id)
+	}
+	if c.CraftApps {
+		aur = append(aur, CraftApps...)
+	}
+	return repo, aur
+}
+
+func appendOnce(list []string, s string) []string {
+	for _, x := range list {
+		if x == s {
+			return list
+		}
+	}
+	return append(list, s)
+}
+
+func has(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// windowsESPs son las EFI de Windows que sobreviven a la instalación.
+func windowsESPs(c config.Config, sys sysinfo.Info, d diskResult) []string {
+	var out []string
+	for _, p := range sys.WindowsESPs() {
+		if d.Wiped != "" && strings.HasPrefix(p.Path, d.Wiped) {
+			continue // modo automático sobre el disco de Windows: se borró
+		}
+		formatted := false
+		for _, mp := range c.Parts {
+			if mp.Path == p.Path && mp.Format {
+				formatted = true
+			}
+		}
+		if !formatted {
+			out = append(out, p.Path)
+		}
+	}
+	return out
+}
+
+func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
+	repo, aur := Packages(c)
+	wins := windowsESPs(c, sys, d)
+	var steps []Step
+
+	steps = append(steps, Step{Title: "Instalando paquetes (pacstrap)", Actions: []Action{
+		run(append([]string{"pacstrap", "-K", Target}, repo...)...),
+	}})
+	steps = append(steps, Step{Title: "Generando fstab", Actions: []Action{
+		sh("genfstab -U " + Target + " >> " + Target + "/etc/fstab"),
+	}})
+
+	locale := c.Locale
+	steps = append(steps, Step{Title: "Idioma, teclado y zona horaria", Actions: []Action{
+		chroot("ln", "-sf", "/usr/share/zoneinfo/"+c.Timezone, "/etc/localtime"),
+		chroot("hwclock", "--systohc"),
+		write("/etc/locale.gen", locale+" UTF-8\nen_US.UTF-8 UTF-8\n"),
+		chroot("locale-gen"),
+		write("/etc/locale.conf", "LANG="+locale+"\n"),
+		write("/etc/vconsole.conf", "KEYMAP="+keymaps[c.Keymap]+"\n"),
+		write("/etc/hostname", c.Hostname+"\n"),
+		write("/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n127.0.1.1 "+c.Hostname+".localdomain "+c.Hostname+"\n"),
+	}})
+
+	users := []Action{
+		chroot("useradd", "-m", "-G", "wheel", "-c", c.FullName, c.User),
+		withStdin(chroot("chpasswd"), c.User+":"+c.Password+"\n"),
+		write("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n"),
+	}
+	if c.SameRootPassword {
+		users = append(users, withStdin(chroot("chpasswd"), "root:"+c.Password+"\n"))
+	} else {
+		users = append(users, chroot("passwd", "-l", "root"))
+	}
+	steps = append(steps, Step{Title: "Usuario y contraseñas", Actions: users})
+
+	if c.GPU == "auto" {
+		steps = append(steps, Step{Title: "Drivers de video (chwd)", Actions: []Action{chroot("chwd", "-a")}})
+	}
+
+	services := []string{"NetworkManager", "greetd"}
+	if has(c.Packages, "bluez") {
+		services = append(services, "bluetooth")
+	}
+	steps = append(steps, Step{Title: "Servicios e inicio de sesión", Actions: []Action{
+		write("/etc/systemd/zram-generator.conf", "[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\n"),
+		write("/etc/greetd/config.toml", fmt.Sprintf(
+			"[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tuigreet --time --remember --asterisks --cmd %s\"\nuser = \"greeter\"\n",
+			wms[c.WM].cmd)),
+		chroot(append([]string{"systemctl", "enable"}, services...)...),
+	}})
+
+	steps = append(steps, Step{Title: "Gestor de arranque (" + c.Bootloader + ")", Actions: bootActions(c, d, wins)})
+	if len(wins) > 0 && c.Bootloader != "systemd-boot" {
+		steps[len(steps)-1].Title += " + Windows"
+	}
+
+	if len(aur) > 0 {
+		sudoTmp := "/etc/sudoers.d/99-os-installer"
+		steps = append(steps, Step{Title: "Paquetes extra con paru (AUR)", Actions: []Action{
+			write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n"),
+			{Argv: append([]string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User,
+				"paru", "-S", "--needed", "--noconfirm", "--skipreview"}, aur...)},
+			run("rm", "-f", Target+sudoTmp),
+		}})
+	}
+
+	if has(c.Packages, "folio") {
+		steps = append(steps, Step{Title: "Instalando folio", Actions: []Action{
+			chroot("curl", "-fL", "-o", "/tmp/folio.pkg.tar.zst", FolioURL),
+			chroot("pacman", "-U", "--noconfirm", "/tmp/folio.pkg.tar.zst"),
+		}})
+	}
+
+	steps = append(steps, Step{Title: "Terminando", Actions: []Action{
+		run("sync"),
+		run("umount", "-R", Target),
+	}})
+	return steps
+}
+
+func withStdin(a Action, stdin string) Action {
+	a.Stdin = stdin
+	return a
+}
+
+// cmdline arma las opciones del kernel; la UUID se lee al momento de instalar.
+func cmdline(d diskResult) string {
+	s := "root=UUID=$(blkid -s UUID -o value " + d.RootDev + ") rw"
+	if d.Subvol {
+		s += " rootflags=subvol=@"
+	}
+	return s
+}
+
+func bootActions(c config.Config, d diskResult, wins []string) []Action {
+	k := c.Kernel
+	switch c.Bootloader {
+	case "systemd-boot":
+		return []Action{
+			chroot("bootctl", "--esp-path=/boot", "install"),
+			write("/boot/loader/loader.conf", "default cachyos.conf\ntimeout 3\n"),
+			sh(fmt.Sprintf("printf 'title CachyOS\\nlinux /vmlinuz-%s\\ninitrd /initramfs-%s.img\\noptions %%s\\n' \"%s\" > %s/boot/loader/entries/cachyos.conf",
+				k, k, cmdline(d), Target)),
+		}
+	case "grub":
+		acts := []Action{
+			chroot("grub-install", "--target=x86_64-efi", "--efi-directory=/boot", "--bootloader-id=CachyOS"),
+		}
+		if len(wins) > 0 {
+			acts = append(acts, Action{WriteFile: Target + "/etc/default/grub", Content: "GRUB_DISABLE_OS_PROBER=false\n", Append: true})
+		}
+		return append(acts, chroot("grub-mkconfig", "-o", "/boot/grub/grub.cfg"))
+	case "refind":
+		return []Action{
+			chroot("refind-install"),
+			sh(fmt.Sprintf("printf '\"CachyOS\" \"%%s\"\\n' \"%s\" > %s/boot/refind_linux.conf", cmdline(d), Target)),
+		}
+	default: // limine
+		conf := fmt.Sprintf("cat > %s/boot/limine.conf <<EOF\ntimeout: 5\n\n/CachyOS\n    protocol: linux\n    path: boot():/vmlinuz-%s\n    cmdline: %s\n    module_path: boot():/initramfs-%s.img\n",
+			Target, k, cmdline(d), k)
+		for i, w := range wins {
+			conf += fmt.Sprintf("\n/Windows%s\n    protocol: efi\n    path: guid($(blkid -s PARTUUID -o value %s)):/EFI/Microsoft/Boot/bootmgfw.efi\n",
+				suffix(i), w)
+		}
+		conf += "EOF"
+		return []Action{
+			run("mkdir", "-p", Target+"/boot/EFI/limine"),
+			run("cp", Target+"/usr/share/limine/BOOTX64.EFI", Target+"/boot/EFI/limine/"),
+			run("efibootmgr", "--create", "--disk", d.ESPDisk, "--part", fmt.Sprint(d.ESPNum),
+				"--label", "CachyOS", "--loader", `\EFI\limine\BOOTX64.EFI`),
+			sh(conf),
+		}
+	}
+}
+
+func suffix(i int) string {
+	if i == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" %d", i+1)
+}
