@@ -20,6 +20,8 @@ var basePackages = []string{
 	"base", "base-devel", "linux-firmware", "networkmanager",
 	"pipewire", "pipewire-pulse", "wireplumber", "sudo", "paru",
 	"zram-generator", "greetd", "greetd-tuigreet", "dosfstools",
+	// Repositorios de CachyOS en el sistema nuevo (llaves y listas de servidores).
+	"cachyos-keyring", "cachyos-mirrorlist", "cachyos-v3-mirrorlist", "cachyos-v4-mirrorlist",
 	"waybar", "fuzzel", "mako",
 }
 
@@ -153,6 +155,15 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	steps = append(steps, Step{Title: "Instalando paquetes (pacstrap)", Actions: []Action{
 		run(append([]string{"pacstrap", "-K", Target}, repo...)...),
 	}})
+	// pacstrap usa la configuración de la ISO (con los repos de CachyOS), pero el
+	// sistema nuevo queda con el pacman.conf de Arch puro. Sin esto, todo lo que
+	// se instale después (chwd, paru) no encuentra los paquetes de CachyOS.
+	steps = append(steps, Step{Title: "Repositorios de CachyOS", Actions: []Action{
+		run("cp", "-f", "/etc/pacman.conf", Target+"/etc/pacman.conf"),
+		sh("cp -f /etc/pacman.d/*mirrorlist* " + Target + "/etc/pacman.d/"),
+		chroot("pacman-key", "--populate", "archlinux", "cachyos"),
+		chroot("pacman", "-Sy"),
+	}})
 	steps = append(steps, Step{Title: "Generando fstab", Actions: []Action{
 		sh("genfstab -U " + Target + " >> " + Target + "/etc/fstab"),
 	}})
@@ -182,7 +193,8 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	steps = append(steps, Step{Title: "Usuario y contraseñas", Actions: users})
 
 	if c.GPU == "auto" {
-		steps = append(steps, Step{Title: "Drivers de video (chwd)", Actions: []Action{chroot("chwd", "-a")}})
+		// Opcional: si chwd falla, el sistema arranca igual con mesa y se corre después.
+		steps = append(steps, Step{Title: "Drivers de video (chwd)", Actions: []Action{optional(chroot("chwd", "-a"))}})
 	}
 
 	services := []string{"NetworkManager", "greetd"}
