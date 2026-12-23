@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -67,5 +70,30 @@ func TestWalkDual(t *testing.T) {
 	c := m.Config()
 	if c.Mode != config.ModeDual || c.Disk != "/dev/nvme0n1" {
 		t.Errorf("esperaba dual en /dev/nvme0n1, dio modo %v disco %s", c.Mode, c.Disk)
+	}
+}
+
+func TestInstallDryRun(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "install.log")
+	m := New(sysinfo.Demo(), Options{DryRun: true, LogPath: log})
+	m = walkTo(t, m, sUser)
+	m = fillUser(t, m)
+	m = walkTo(t, m, sConfirm)
+	next, cmd := m.Update(enter)
+	m = next.(Model)
+	for cmd != nil && !m.done {
+		msg := cmd()
+		if msg == nil {
+			break
+		}
+		next, cmd = m.Update(msg)
+		m = next.(Model)
+	}
+	if !m.done || m.err != nil {
+		t.Fatalf("la instalación de prueba debería terminar bien: done=%v err=%v", m.done, m.err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(b), "pacstrap -K /mnt") {
+		t.Errorf("el log debería tener los comandos: %v", err)
 	}
 }

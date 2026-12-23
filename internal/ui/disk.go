@@ -13,7 +13,7 @@ import (
 const minDualFree = 20 << 30 // 20 GB
 
 var modeNames = []string{"Automático", "Junto a Windows", "Manual"}
-var modeDetails = []string{"borra un disco entero", "usa el espacio libre, Windows no se toca", "elegís qué va en cada partición"}
+var modeDetails = []string{"borra un disco entero", "usa el espacio libre", "elegís cada partición"}
 
 // initialManual carga las particiones que ya existen, todas sin tocar.
 func initialManual(sys sysinfo.Info) []config.Partition {
@@ -261,7 +261,7 @@ func (m Model) fsRow(w int) string {
 			row = append(row, sDim.Render("( ) "+it.Label))
 		}
 	}
-	return sDim.Render("Sistema de archivos para / (←/→):") + "\n" + strings.Join(row, "   ") + "\n" +
+	return sDim.Render("Formato de / (←/→):  ") + strings.Join(row, "  ") + "\n" +
 		sDim.Width(w).Render(m.fs.items[m.fs.sel].Label+": "+m.fs.items[m.fs.sel].Detail)
 }
 
@@ -288,8 +288,8 @@ func (m Model) viewDual(w int) string {
 	var rows []string
 	for i, d := range m.sys.Disks {
 		t, warn := diskTag(d)
-		detail := fmt.Sprintf("%s · %s · %s libres", d.Model, d.Size, sysinfo.HumanSize(d.FreeBytes))
-		rows = append(rows, optionRow(w, i == m.dualDisk, d.Path, detail, t, warn && !d.HasWindows))
+		label := fmt.Sprintf("%s · %s · %s libres", d.Path, d.Size, sysinfo.HumanSize(d.FreeBytes))
+		rows = append(rows, optionRow(w, i == m.dualDisk, label, "", t, warn && !d.HasWindows))
 	}
 	if len(m.sys.Disks) > 0 {
 		d := m.sys.Disks[m.dualDisk]
@@ -303,12 +303,11 @@ func (m Model) viewDual(w int) string {
 		}
 		free := d.FreeBytes - 1<<30
 		rows = append(rows, sAccent.Render(fmt.Sprintf("  %-16s %-8s %s", "espacio libre", sysinfo.HumanSize(d.FreeBytes), "→ CachyOS")),
-			"",
 			sText.Render(fmt.Sprintf("Se crea en el espacio libre: EFI 1 GB + / (raíz) %s · %s", sysinfo.HumanSize(max(free, 0)), m.fs.value())),
 			sViolet.Render("i ¿No hay espacio libre? Achicá Windows antes desde \"Administración de discos\"."),
 			sWarn.Render("! Si Windows usa BitLocker, tené a mano la clave de recuperación."),
 			sViolet.Render("i Desactivá el \"Inicio rápido\" de Windows para no dañar sus archivos."),
-			"", m.fsRow(w))
+			m.fsRow(w))
 	}
 	return strings.Join(rows, "\n")
 }

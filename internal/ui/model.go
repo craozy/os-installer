@@ -444,7 +444,7 @@ func (m Model) View() string {
 	bodyH := h - 5
 	side := m.sidebar(bodyH)
 	panelW := w - lipgloss.Width(side) - 1
-	panel := sPanel.Width(panelW - 2).Height(bodyH - 2).Render(m.panel(panelW - 6))
+	panel := sPanel.Width(panelW - 2).Height(bodyH - 2).MaxHeight(bodyH).Render(m.panel(panelW - 6))
 	body := lipgloss.JoinHorizontal(lipgloss.Top, side, " ", panel)
 
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, m.footer(w))
