@@ -119,48 +119,138 @@ func (m Model) diskKey(key string) Model {
 			m.fs.move(1)
 		}
 	case config.ModeManual:
-		m.manual = append([]config.Partition(nil), m.manual...)
-		total := len(m.manual)
-		if total == 0 {
-			if key == "n" && n > 0 {
-				m.manual = append(m.manual, newPart(m.manual, m.sys.Disks[0].Path))
+		m = m.manualKey(key)
+	}
+	return m
+}
+
+// mrow es una fila de la tabla manual: una partición (part >= 0) o el
+// espacio libre de un disco (part = -1).
+type mrow struct {
+	disk string
+	part int
+}
+
+// manualRows arma las filas: por cada disco, sus particiones y al final su espacio libre.
+func (m Model) manualRows() []mrow {
+	var rows []mrow
+	for _, d := range m.sys.Disks {
+		for i, p := range m.manual {
+			if p.Disk == d.Path {
+				rows = append(rows, mrow{d.Path, i})
 			}
+		}
+		rows = append(rows, mrow{d.Path, -1})
+	}
+	return rows
+}
+
+// freeBytes es lo que queda libre en un disco después de las particiones nuevas.
+// Si hay una nueva que usa "el resto", el libre queda en 0.
+func (m Model) freeBytes(disk string) int64 {
+	d, ok := m.sys.Disk(disk)
+	if !ok {
+		return 0
+	}
+	free := d.FreeBytes
+	for _, p := range m.manual {
+		if p.Disk != disk || !p.New {
+			continue
+		}
+		if p.SizeGB == 0 {
+			return 0
+		}
+		free -= int64(p.SizeGB) << 30
+	}
+	return max(free, 0)
+}
+
+// restBytes es el tamaño de la partición nueva que usa "el resto" de un disco.
+func (m Model) restBytes(disk string) int64 {
+	d, _ := m.sys.Disk(disk)
+	free := d.FreeBytes
+	for _, p := range m.manual {
+		if p.Disk == disk && p.New && p.SizeGB > 0 {
+			free -= int64(p.SizeGB) << 30
+		}
+	}
+	return max(free, 0)
+}
+
+func (m Model) manualKey(key string) Model {
+	if len(key) == 1 {
+		key = strings.ToLower(key) // que funcione también con mayúsculas
+	}
+	m.manual = append([]config.Partition(nil), m.manual...)
+	rows := m.manualRows()
+	if len(rows) == 0 {
+		return m
+	}
+	if m.manualCur >= len(rows) {
+		m.manualCur = len(rows) - 1
+	}
+	r := rows[m.manualCur]
+	switch key {
+	case "up", "k":
+		m.manualCur = (m.manualCur + len(rows) - 1) % len(rows)
+		return m
+	case "down", "j":
+		m.manualCur = (m.manualCur + 1) % len(rows)
+		return m
+	case "n":
+		if m.freeBytes(r.disk) < 1<<30 {
+			m.msg = "No queda espacio libre en " + r.disk + "."
 			return m
 		}
-		p := &m.manual[m.manualCur]
-		switch key {
-		case "up", "k":
-			m.manualCur = (m.manualCur + total - 1) % total
-		case "down", "j":
-			m.manualCur = (m.manualCur + 1) % total
-		case "f":
-			p.FS = cycle(fsCycle, p.FS)
-		case "m":
-			p.Mount = cycle(mountCycle, p.Mount)
-			if p.Mount == "swap" {
-				p.FS = "swap"
+		// La nueva va al final de las particiones de ese disco.
+		at := len(m.manual)
+		for i, p := range m.manual {
+			if p.Disk == r.disk {
+				at = i + 1
 			}
-		case "x", " ":
-			if !p.New {
-				p.Format = !p.Format
+		}
+		np := newPart(m.manual, r.disk)
+		m.manual = append(m.manual[:at], append([]config.Partition{np}, m.manual[at:]...)...)
+		for i, row := range m.manualRows() {
+			if row.part == at {
+				m.manualCur = i
 			}
-		case "s":
-			if p.New {
-				p.SizeGB = cycleInt(sizeCycle, p.SizeGB)
-				p.Size = sizeLabel(p.SizeGB)
-			}
-		case "n":
-			m.manual = insertAfter(m.manual, m.manualCur, newPart(m.manual, p.Disk))
-			m.manualCur++
-		case "d":
-			if p.New {
-				m.manual = append(m.manual[:m.manualCur], m.manual[m.manualCur+1:]...)
-				if m.manualCur >= len(m.manual) {
-					m.manualCur = max(len(m.manual)-1, 0)
-				}
-			} else {
-				m.msg = "Solo se pueden borrar las particiones nuevas. Las que ya existen se conservan."
-			}
+		}
+		return m
+	}
+	if r.part < 0 {
+		if strings.Contains("fmxsd ", key) {
+			m.msg = "Esta fila es el espacio libre: tocá n para crear una partición acá."
+		}
+		return m
+	}
+	p := &m.manual[r.part]
+	switch key {
+	case "f":
+		p.FS = cycle(fsCycle, p.FS)
+	case "m":
+		p.Mount = cycle(mountCycle, p.Mount)
+		if p.Mount == "swap" {
+			p.FS = "swap"
+		}
+	case "x", " ":
+		if p.New {
+			m.msg = "Una partición nueva siempre se formatea."
+		} else {
+			p.Format = !p.Format
+		}
+	case "s":
+		if p.New {
+			p.SizeGB = cycleInt(sizeCycle, p.SizeGB)
+			p.Size = sizeLabel(p.SizeGB)
+		} else {
+			m.msg = "Solo se puede cambiar el tamaño de las particiones nuevas."
+		}
+	case "d":
+		if p.New {
+			m.manual = append(m.manual[:r.part], m.manual[r.part+1:]...)
+		} else {
+			m.msg = "Solo se pueden borrar las particiones nuevas. Las que ya existen se conservan."
 		}
 	}
 	return m
@@ -189,12 +279,6 @@ func sizeLabel(gb int) string {
 		return "resto libre"
 	}
 	return fmt.Sprintf("%d GB", gb)
-}
-
-func insertAfter(list []config.Partition, i int, p config.Partition) []config.Partition {
-	out := append([]config.Partition(nil), list[:i+1]...)
-	out = append(out, p)
-	return append(out, list[i+1:]...)
 }
 
 // newPart propone una partición nueva: primero /boot (1 GB), después / (resto).
@@ -314,19 +398,40 @@ func (m Model) viewDual(w int) string {
 
 func (m Model) viewManual(w int) string {
 	var b strings.Builder
-	header := sDim.Render(fmt.Sprintf("  %-18s %-12s %-8s %-10s %s", "PARTICIÓN", "TAMAÑO", "FORMATO", "MONTAR EN", "FORMATEAR"))
+	header := sDim.Render(fmt.Sprintf("  %-18s %-14s %-8s %-10s %s", "PARTICIÓN", "TAMAÑO", "FORMATO", "MONTAR EN", "FORMATEAR"))
 	lastDisk := ""
-	for i, p := range m.manual {
-		if p.Disk != lastDisk {
-			if d, ok := m.sys.Disk(p.Disk); ok {
+	for i, r := range m.manualRows() {
+		if r.disk != lastDisk {
+			if d, ok := m.sys.Disk(r.disk); ok {
 				b.WriteString(sBright.Render(d.Path) + sDim.Render(fmt.Sprintf(" · %s · %s ", d.Model, d.Size)) + tag(d.Kind(), false) + "\n")
 			}
 			b.WriteString(header + "\n")
-			lastDisk = p.Disk
+			lastDisk = r.disk
 		}
+		selected := i == m.manualCur
+		var line string
+		if r.part < 0 {
+			free := m.freeBytes(r.disk)
+			line = fmt.Sprintf("%-18s %-14s", "espacio libre", sysinfo.HumanSize(free))
+			hint := "→ tocá n para crear una partición"
+			if free < 1<<30 {
+				hint = "(sin espacio libre)"
+			}
+			if selected {
+				b.WriteString(sSel.Width(w).Render(sAccent.Render("› "+line+" "+hint)) + "\n")
+			} else {
+				b.WriteString("  " + sAccent.Render(line) + " " + sDim.Render(hint) + "\n")
+			}
+			continue
+		}
+		p := m.manual[r.part]
 		name := strings.TrimPrefix(p.Path, "/dev/")
+		size := p.Size
 		if p.New {
 			name = "(nueva)"
+			if p.SizeGB == 0 {
+				size = sysinfo.HumanSize(m.restBytes(r.disk)) + " (resto)"
+			}
 		}
 		mount := p.Mount
 		if mount == "" {
@@ -336,11 +441,11 @@ func (m Model) viewManual(w int) string {
 		if p.Format {
 			fmtTxt = "[x] sí"
 		}
-		line := fmt.Sprintf("%-18s %-12s %-8s %-10s %s", name, p.Size, p.FS, mount, fmtTxt)
+		line = fmt.Sprintf("%-18s %-14s %-8s %-10s %s", name, size, p.FS, mount, fmtTxt)
 		if p.Windows {
 			line += "  " + sViolet.Render("Windows")
 		}
-		if i == m.manualCur {
+		if selected {
 			line = sSel.Width(w).Render(sAccent.Render("› ") + sBright.Render(line))
 		} else {
 			style := sText

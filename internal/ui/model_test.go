@@ -97,3 +97,16 @@ func TestInstallDryRun(t *testing.T) {
 		t.Errorf("el log debería tener los comandos: %v", err)
 	}
 }
+
+func TestWalkManualEmptyDisk(t *testing.T) {
+	sys := sysinfo.Info{UEFI: true, Disks: []sysinfo.Disk{{Path: "/dev/vda", Size: "60 GB", SizeBytes: 60 << 30, FreeBytes: 60 << 30}}}
+	m := New(sys, Options{DryRun: true})
+	m = walkTo(t, m, sDisk)
+	m = press(t, m, tab, tab, typeText("N"), typeText("n")) // /boot 1 GB y / con el resto
+	m = walkTo(t, m, sUser)
+	m = fillUser(t, m)
+	m = walkTo(t, m, sConfirm)
+	if err := m.Config().Validate(); err != nil {
+		t.Fatalf("la config manual debería ser válida: %v", err)
+	}
+}
