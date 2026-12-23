@@ -44,3 +44,20 @@ func TestWithoutLiveMedium(t *testing.T) {
 		t.Errorf("un disco por usb debería decir USB, dice %s", disks[1].Kind())
 	}
 }
+
+func TestSkipZramAndVentoy(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+	 {"name":"zram0","path":"/dev/zram0","size":66571993088,"type":"disk","rota":false},
+	 {"name":"sdb","path":"/dev/sdb","size":61505273856,"type":"disk","tran":"usb","rota":true,"children":[
+	  {"name":"sdb1","path":"/dev/sdb1","size":61471653376,"type":"part","fstype":"exfat","label":"Ventoy","partn":1},
+	  {"name":"sdb2","path":"/dev/sdb2","size":33554432,"type":"part","fstype":"vfat","label":"VTOYEFI","partn":2}]},
+	 {"name":"sda","path":"/dev/sda","size":1000204886016,"type":"disk","rota":true}]}`)
+	disks, err := ParseLsblk(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := withoutLiveMedium(disks, "")
+	if len(got) != 1 || got[0].Path != "/dev/sda" {
+		t.Errorf("solo debería quedar /dev/sda (sin zram ni el USB de Ventoy): %+v", got)
+	}
+}

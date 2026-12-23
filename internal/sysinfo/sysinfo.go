@@ -39,6 +39,7 @@ type Disk struct {
 	SizeBytes, FreeBytes int64
 	Rotational           bool
 	Transport            string // usb, nvme, sata...
+	LiveUSB              bool   // parece el USB del instalador (Ventoy o ISO grabada)
 	Parts                []Part
 	HasWindows           bool
 }
@@ -179,8 +180,8 @@ func ParseLsblk(data []byte) ([]Disk, error) {
 	}
 	var disks []Disk
 	for _, d := range out.Devices {
-		if d.Type != "disk" {
-			continue
+		if d.Type != "disk" || strings.HasPrefix(d.Name, "zram") || strings.HasPrefix(d.Name, "ram") || strings.HasPrefix(d.Name, "loop") {
+			continue // zram es memoria comprimida (swap de la ISO), no un disco
 		}
 		disk := Disk{Path: d.Path, Model: str(d.Model), SizeBytes: int64(d.Size), Rotational: bool(d.Rota), Transport: str(d.Tran)}
 		used := int64(0)
@@ -199,6 +200,9 @@ func ParseLsblk(data []byte) ([]Disk, error) {
 			p.IsESP = p.PartType == typeESP
 			if p.FS == "ntfs" || p.PartType == typeMSR {
 				disk.HasWindows = true
+			}
+			if p.Label == "VTOYEFI" || p.Label == "Ventoy" || p.FS == "iso9660" {
+				disk.LiveUSB = true
 			}
 			used += p.SizeBytes
 			disk.Parts = append(disk.Parts, p)
@@ -242,12 +246,19 @@ func Detect() Info {
 		info.Disks, _ = ParseLsblk(out)
 	}
 	info.Disks = withoutLiveMedium(info.Disks, liveDisk())
-	for di := range info.Disks {
-		for pi := range info.Disks[di].Parts {
-			p := &info.Disks[di].Parts[pi]
-			if p.IsESP && hasWindowsBootloader(p.Path) {
-				p.IsWindows = true
-				info.Disks[di].HasWindows = true
+	// Como root se puede mirar adentro de cada EFI: solo es de Windows la que
+	// tiene EFI/Microsoft/Boot/bootmgfw.efi (otra EFI, por ejemplo de una
+	// instalación anterior de Linux, no lo es).
+	if os.Geteuid() == 0 {
+		for di := range info.Disks {
+			for pi := range info.Disks[di].Parts {
+				p := &info.Disks[di].Parts[pi]
+				if p.IsESP {
+					p.IsWindows = hasWindowsBootloader(p.Path)
+					if p.IsWindows {
+						info.Disks[di].HasWindows = true
+					}
+				}
 			}
 		}
 	}
@@ -326,10 +337,14 @@ func liveDisk() string {
 	if src == "" {
 		return ""
 	}
-	// El padre de la partición es el disco: /dev/sdb1 -> /dev/sdb.
-	if pk, err := exec.Command("lsblk", "-n", "-d", "-o", "PKNAME", src).Output(); err == nil {
-		if name := strings.TrimSpace(string(pk)); name != "" {
-			return "/dev/" + name
+	// Se sigue la cadena hacia abajo hasta el disco físico: sirve para
+	// /dev/sdb1 y también para /dev/mapper/ventoy (Ventoy).
+	if out, err := exec.Command("lsblk", "-s", "-n", "-l", "-o", "PATH,TYPE", src).Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 2 && f[1] == "disk" {
+				return f[0]
+			}
 		}
 	}
 	return src
@@ -337,12 +352,9 @@ func liveDisk() string {
 
 // withoutLiveMedium saca de la lista el USB del instalador, para no borrarlo por error.
 func withoutLiveMedium(disks []Disk, live string) []Disk {
-	if live == "" {
-		return disks
-	}
 	var out []Disk
 	for _, d := range disks {
-		if d.Path != live {
+		if d.Path != live && !d.LiveUSB {
 			out = append(out, d)
 		}
 	}
