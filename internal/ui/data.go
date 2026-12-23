@@ -145,4 +145,3 @@ var logo = []string{
 
 var fsCycle = []string{"fat32", "btrfs", "ext4", "xfs", "f2fs", "swap"}
 var mountCycle = []string{"", "/boot", "/", "/home", "/var", "swap"}
-var sizeCycle = []int{1, 2, 4, 8, 16, 32, 64, 128, 0}

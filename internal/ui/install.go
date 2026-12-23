@@ -89,8 +89,11 @@ func (m Model) warnText() string {
 		return "Solo se usa el espacio libre de " + m.sys.Disks[m.dualDisk].Path +
 			": las particiones de Windows no se tocan. Igual, hacé una copia de seguridad antes."
 	case config.ModeManual:
-		var names []string
+		var names, dels []string
 		for _, p := range m.manual {
+			if p.Delete {
+				dels = append(dels, strings.TrimPrefix(p.Path, "/dev/"))
+			}
 			if p.Format {
 				n := strings.TrimPrefix(p.Path, "/dev/")
 				if p.New {
@@ -99,10 +102,14 @@ func (m Model) warnText() string {
 				names = append(names, n)
 			}
 		}
-		if len(names) == 0 {
-			return "No se formatea ninguna partición."
+		text := ""
+		if len(dels) > 0 {
+			text = "Se van a BORRAR: " + strings.Join(dels, ", ") + ". "
 		}
-		return "Se van a FORMATEAR: " + strings.Join(names, ", ") + ". Lo que tengan adentro se borra."
+		if len(names) == 0 {
+			return text + "No se formatea ninguna partición."
+		}
+		return text + "Se van a FORMATEAR: " + strings.Join(names, ", ") + ". Lo que tengan adentro se borra."
 	default:
 		d := m.sys.Disks[m.autoDisk]
 		return "Se van a BORRAR todos los datos de " + d.Path + " (" + d.Size + "). Esto no se puede deshacer."
