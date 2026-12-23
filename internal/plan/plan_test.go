@@ -54,7 +54,7 @@ func TestBuildHappyPath(t *testing.T) {
 		t.Error("falta wordcraft-bin en el AUR")
 	}
 	text := Text(Build(c, sysinfo.Demo()))
-	mustContain(t, text, "pacstrap -K /mnt", "genfstab -U /mnt", "useradd -m -G wheel",
+	mustContain(t, text, "pacstrap -K /mnt", "cp -f /etc/pacman.conf /mnt/etc/pacman.conf", "genfstab -U /mnt", "useradd -m -G wheel",
 		"/etc/greetd/config.toml", "paru -S --needed --noconfirm")
 	if strings.Contains(text, "secreto") {
 		t.Error("la contraseña no debería aparecer en el texto del plan")
