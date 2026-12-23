@@ -206,7 +206,7 @@ func (m Model) viewPkgs(w int) string {
 				}
 				lines = append(lines, cell)
 				if p.Sub != "" {
-					lines = append(lines, sDim.Width(colW-4).Render("    "+p.Sub))
+					lines = append(lines, sDim.PaddingLeft(5).Width(colW-1).Render(p.Sub))
 				}
 			}
 		}

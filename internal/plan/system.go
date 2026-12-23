@@ -39,12 +39,13 @@ var wms = map[string]wmInfo{
 }
 
 // aurNames traduce el id de la pantalla al nombre real del paquete en el AUR.
-var aurNames = map[string]string{"mangowc": "mangowm-git", "zen-browser": "zen-browser-bin"}
+var aurNames = map[string]string{"mangowc": "mangowm-git", "zen-browser": "zen-browser-bin", "claude": "claude-code"}
 
 var extraPackages = map[string][]string{
 	"bluez": {"bluez", "bluez-utils"},
 	"obs":   {"obs-studio"},
-	"folio": nil, // se instala aparte, con FolioURL
+	"codex": {"openai-codex"}, // repositorio oficial; opencode se llama igual que su id
+	"folio": nil,              // se instala aparte, con FolioURL
 }
 
 // Packages devuelve los paquetes de los repos (pacstrap) y los que van por paru.

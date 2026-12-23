@@ -114,3 +114,12 @@ func TestMangoFromAUR(t *testing.T) {
 		t.Errorf("Zen Browser se instala como zen-browser-bin desde el AUR, aur=%v", aur)
 	}
 }
+
+func TestAIPackages(t *testing.T) {
+	c := baseConfig()
+	c.Packages = []string{"claude", "opencode", "codex"}
+	repo, aur := Packages(c)
+	if !has(aur, "claude-code") || !has(repo, "opencode") || !has(repo, "openai-codex") {
+		t.Errorf("IA: repo=%v aur=%v", repo, aur)
+	}
+}

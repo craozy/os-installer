@@ -130,7 +130,7 @@ type pkgItem struct {
 var pkgColumns = [][]string{
 	{"Terminales", "Shells", "Navegadores"},
 	{"Explorador de archivos", "Desarrollo", "Sistema"},
-	{"Oficina", "Multimedia", "Juegos"},
+	{"Oficina", "Multimedia", "Juegos", "IA"},
 }
 
 // craftID es el id de Craft Apps: no es un paquete, activa config.CraftApps.
@@ -153,6 +153,9 @@ var pkgDefaults = []pkgItem{
 	{ID: "mpv", Label: "mpv", Cat: "Multimedia", On: true},
 	{ID: "obs", Label: "obs-studio", Cat: "Multimedia"},
 	{ID: "steam", Label: "steam", Cat: "Juegos"},
+	{ID: "claude", Label: "Claude Code", Cat: "IA", Tag: "AUR"},
+	{ID: "opencode", Label: "OpenCode", Cat: "IA"},
+	{ID: "codex", Label: "Codex", Cat: "IA"},
 }
 
 var basePkgLine = "base · linux-firmware · networkmanager · pipewire · sudo · paru"
