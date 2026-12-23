@@ -39,7 +39,10 @@ var wms = map[string]wmInfo{
 }
 
 // aurNames traduce el id de la pantalla al nombre real del paquete en el AUR.
-var aurNames = map[string]string{"mangowc": "mangowm-git", "zen-browser": "zen-browser-bin", "claude": "claude-code"}
+var aurNames = map[string]string{"mangowc": "mangowm-git", "zen-browser": "zen-browser-bin", "claude": "claude-code", "engram": "engram-bin"}
+
+// engramSetup es el comando de Engram para cada agente de IA (id del paquete -> nombre en engram setup).
+var engramSetup = []struct{ id, agent string }{{"claude", "claude-code"}, {"opencode", "opencode"}, {"codex", "codex"}}
 
 var extraPackages = map[string][]string{
 	"bluez": {"bluez", "bluez-utils"},
@@ -108,6 +111,9 @@ func Packages(c config.Config) (repo, aur []string) {
 			continue
 		}
 		repo = append(repo, id)
+	}
+	if has(c.Packages, "engram") {
+		repo = appendOnce(repo, "jq") // lo usan los hooks de Engram para Claude Code
 	}
 	if c.CraftApps {
 		aur = append(aur, CraftApps...)
@@ -231,6 +237,21 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		}
 		acts = append(acts, run("rm", "-f", Target+sudoTmp))
 		steps = append(steps, Step{Title: "Paquetes extra con paru (AUR)", Actions: acts})
+	}
+
+	// Engram se configura después de instalar los agentes (algunos vienen del AUR).
+	if has(c.Packages, "engram") {
+		var acts []Action
+		for _, e := range engramSetup {
+			if has(c.Packages, e.id) {
+				// Primero la configuración completa; si falla, al menos el servidor MCP.
+				acts = append(acts, optional(Action{Argv: []string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User,
+					"bash", "-c", "engram setup " + e.agent + " || engram setup " + e.agent + " --mcp-only"}}))
+			}
+		}
+		if len(acts) > 0 {
+			steps = append(steps, Step{Title: "Engram para los agentes de IA", Actions: acts})
+		}
 	}
 
 	if has(c.Packages, "folio") {

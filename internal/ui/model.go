@@ -211,6 +211,9 @@ func (m Model) Config() config.Config {
 		c.Parts = append([]config.Partition(nil), m.manual...)
 	}
 	for _, p := range m.pkgs {
+		if p.ID == engramID && !m.anyAgent() {
+			continue // sin agentes, Engram no tiene a quién darle memoria
+		}
 		if p.On && p.ID != craftID {
 			c.Packages = append(c.Packages, p.ID)
 		}
@@ -442,6 +445,18 @@ func isValidUser(u string) bool {
 	return config.Config{Hostname: "x", User: u, Password: "x", Disk: "x"}.Validate() == nil
 }
 
+// anyAgent dice si hay algún agente de IA marcado.
+func (m Model) anyAgent() bool {
+	for _, p := range m.pkgs {
+		for _, a := range aiAgents {
+			if p.ID == a && p.On {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (m Model) craftOn() bool {
 	for _, p := range m.pkgs {
 		if p.ID == craftID {
@@ -513,6 +528,11 @@ func (m Model) pkgKey(key string) Model {
 	case " ", "x":
 		m.pkgs = append([]pkgItem(nil), m.pkgs...)
 		i := order[m.pkgCur]
+		if m.pkgs[i].ID == engramID && !m.pkgs[i].On && !m.anyAgent() {
+			m.msg = "Engram necesita al menos un agente de IA: marcá Claude Code, OpenCode o Codex."
+			return m
+		}
+		m.msg = ""
 		m.pkgs[i].On = !m.pkgs[i].On
 	}
 	return m

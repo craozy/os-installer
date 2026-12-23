@@ -192,12 +192,19 @@ func (m Model) viewPkgs(w int) string {
 					continue
 				}
 				mark, name := sDim.Render("[ ]"), sText.Render(p.Label)
-				if p.On {
+				disabled := p.ID == engramID && !m.anyAgent()
+				switch {
+				case disabled:
+					mark, name = sDim.Faint(true).Render("[ ]"), sDim.Faint(true).Render(p.Label)
+				case p.On:
 					mark, name = sAccent.Render("[x]"), sBright.Render(p.Label)
 				}
 				cell := mark + " " + name
-				if t := tag(p.Tag, false); t != "" {
+				if t := tag(p.Tag, false); t != "" && !disabled {
 					cell += " " + t
+				}
+				if disabled {
+					cell += " " + sDim.Faint(true).Render("(elegí un agente)")
 				}
 				if i == cur {
 					cell = sSel.Render(sAccent.Render("›") + cell)
