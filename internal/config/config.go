@@ -38,6 +38,7 @@ type Partition struct {
 	Format  bool
 	Windows bool
 	New     bool // se crea en el espacio libre del disco
+	SizeGB  int  // solo para nuevas: tamaño en GB; 0 = todo lo que queda libre
 }
 
 // Config es el pedido completo.
