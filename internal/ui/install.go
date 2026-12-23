@@ -69,6 +69,7 @@ func (m Model) viewConfirm(w int) string {
 		{"Kernel", c.Kernel},
 		{"Drivers de video", label(m.lists[sGPU])},
 		{"Entorno", label(m.lists[sWM]) + " (Wayland)"},
+		{"Shell del escritorio", shellLabel(c.DesktopShell)},
 		{"Usuario", c.User + " @ " + c.Hostname},
 		{"Paquetes extra", pk},
 	}
@@ -218,4 +219,13 @@ func (m Model) viewInstall(w int) string {
 	}
 	b.WriteString("\n" + sDim.Render("Log completo: "+m.opts.LogPath))
 	return b.String()
+}
+
+func shellLabel(id string) string {
+	for _, it := range shellItems {
+		if it.Value == id {
+			return it.Label
+		}
+	}
+	return "Ninguna"
 }

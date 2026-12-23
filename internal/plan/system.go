@@ -22,8 +22,10 @@ var basePackages = []string{
 	"zram-generator", "greetd", "greetd-tuigreet", "dosfstools",
 	// Repositorios de CachyOS en el sistema nuevo (llaves y listas de servidores).
 	"cachyos-keyring", "cachyos-mirrorlist", "cachyos-v3-mirrorlist", "cachyos-v4-mirrorlist",
-	"waybar", "fuzzel", "mako",
 }
+
+// minimalDesktop es lo que se instala cuando no se elige una shell del escritorio.
+var minimalDesktop = []string{"waybar", "fuzzel", "mako"}
 
 var keymaps = map[string]string{"latam": "la-latin1", "es": "es", "us-intl": "us-acentos", "us": "us"}
 
@@ -92,6 +94,9 @@ func Packages(c config.Config) (repo, aur []string) {
 		aur = append(aur, aurNames[c.WM])
 	}
 	repo = append(repo, wm.portal)
+	if c.DesktopShell == "" || c.DesktopShell == "none" {
+		repo = append(repo, minimalDesktop...)
+	}
 	for _, id := range c.Packages {
 		if name, ok := aurNames[id]; ok {
 			aur = append(aur, name)
@@ -235,6 +240,10 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 				" && arch-chroot " + Target + " pacman -U --noconfirm /var/tmp/folio.pkg.tar.zst" +
 				" && rm -f " + Target + "/var/tmp/folio.pkg.tar.zst")),
 		}})
+	}
+
+	if st, ok := shellStep(c); ok {
+		steps = append(steps, st)
 	}
 
 	steps = append(steps, Step{Title: "Terminando", Actions: []Action{

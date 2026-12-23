@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/plan"
 	"github.com/craozy/os-installer/internal/runner"
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
@@ -121,6 +122,7 @@ func New(sys sysinfo.Info, opts Options) Model {
 			sKernel: {items: kernelItems},
 			sGPU:    {items: gpuItems},
 			sWM:     {items: wmItems},
+			sShell:  {items: shellItems},
 		},
 		fs:       choice{items: fsItems},
 		sameRoot: true,
@@ -188,6 +190,7 @@ func (m Model) Config() config.Config {
 		Kernel:           m.lists[sKernel].value(),
 		GPU:              m.lists[sGPU].value(),
 		WM:               m.lists[sWM].value(),
+		DesktopShell:     m.shellValue(),
 		Hostname:         strings.TrimSpace(m.inputs[0].Value()),
 		FullName:         strings.TrimSpace(m.inputs[1].Value()),
 		User:             strings.TrimSpace(m.inputs[2].Value()),
@@ -292,10 +295,16 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if l := m.lists[m.step]; l != nil {
 		switch key {
-		case "up", "k":
-			l.move(-1)
-		case "down", "j":
-			l.move(1)
+		case "up", "k", "down", "j":
+			d := 1
+			if key == "up" || key == "k" {
+				d = -1
+			}
+			l.move(d)
+			// En Shell se saltean las que no andan con el entorno elegido.
+			for i := 0; m.step == sShell && !m.shellOK(l.sel) && i < len(l.items); i++ {
+				l.move(d)
+			}
 		case "/":
 			if m.step == sTZ {
 				l.filtering, l.filter = true, ""
@@ -303,6 +312,26 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// shellOK dice si la shell de la opción i anda con el entorno elegido.
+func (m Model) shellOK(i int) bool {
+	id := m.lists[sShell].items[i].Value
+	if id == "none" {
+		return true
+	}
+	sh, ok := plan.FindShell(id)
+	return ok && sh.Supports(m.lists[sWM].value())
+}
+
+// shellValue es la shell elegida; si no anda con el entorno (porque se cambió
+// de entorno después), vuelve a "none".
+func (m Model) shellValue() string {
+	l := m.lists[sShell]
+	if !m.shellOK(l.sel) {
+		return "none"
+	}
+	return l.value()
 }
 
 func contains(list []int, v int) bool {
