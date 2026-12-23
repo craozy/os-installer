@@ -2,9 +2,9 @@
 package sysinfo
 
 import (
-	_ "embed"
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
