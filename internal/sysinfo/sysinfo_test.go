@@ -33,3 +33,14 @@ func TestParseLsblk(t *testing.T) {
 		t.Errorf("PartPath sda = %s", got)
 	}
 }
+
+func TestWithoutLiveMedium(t *testing.T) {
+	disks := []Disk{{Path: "/dev/nvme0n1"}, {Path: "/dev/sdb", Transport: "usb"}}
+	got := withoutLiveMedium(disks, "/dev/sdb")
+	if len(got) != 1 || got[0].Path != "/dev/nvme0n1" {
+		t.Errorf("el USB del instalador no debería aparecer: %+v", got)
+	}
+	if disks[1].Kind() != "USB" {
+		t.Errorf("un disco por usb debería decir USB, dice %s", disks[1].Kind())
+	}
+}

@@ -300,19 +300,16 @@ func newPart(parts []config.Partition, disk string) config.Partition {
 
 func (m Model) viewDisk(w int) string {
 	var b strings.Builder
-	var cards []string
-	cardW := (w - 4) / 3
+	var opts []string
 	for i, name := range modeNames {
-		mark, ls, border := sDim.Render("( )"), sText, cBorder
 		if config.DiskMode(i) == m.mode {
-			mark, ls, border = sAccent.Render("(•)"), sBright, cAccent
+			opts = append(opts, sAccent.Render("(•) ")+sBright.Render(name))
+		} else {
+			opts = append(opts, sDim.Render("( ) "+name))
 		}
-		card := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).Width(cardW-2).Padding(0, 1).
-			Render(mark + " " + ls.Render(name) + "\n" + sDim.Render(modeDetails[i]))
-		cards = append(cards, card)
 	}
-	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cards[0], " ", cards[1], " ", cards[2]) + "\n")
-	b.WriteString(sDim.Render("tab cambia de modo") + "\n\n")
+	b.WriteString(strings.Join(opts, "   ") + "\n")
+	b.WriteString(sDim.Render(modeDetails[m.mode]+" · tab cambia de modo") + "\n\n")
 
 	switch m.mode {
 	case config.ModeManual:
@@ -398,7 +395,7 @@ func (m Model) viewDual(w int) string {
 
 func (m Model) viewManual(w int) string {
 	var b strings.Builder
-	header := sDim.Render(fmt.Sprintf("  %-18s %-14s %-8s %-10s %s", "PARTICIÓN", "TAMAÑO", "FORMATO", "MONTAR EN", "FORMATEAR"))
+	header := sDim.Render(fmt.Sprintf("  %-16s %-13s %-7s %-7s %s", "PARTICIÓN", "TAMAÑO", "FORMATO", "MONTAR", "FORMATEAR"))
 	lastDisk := ""
 	for i, r := range m.manualRows() {
 		if r.disk != lastDisk {
@@ -412,8 +409,8 @@ func (m Model) viewManual(w int) string {
 		var line string
 		if r.part < 0 {
 			free := m.freeBytes(r.disk)
-			line = fmt.Sprintf("%-18s %-14s", "espacio libre", sysinfo.HumanSize(free))
-			hint := "→ tocá n para crear una partición"
+			line = fmt.Sprintf("%-16s %-13s", "espacio libre", sysinfo.HumanSize(free))
+			hint := "← n crea una partición"
 			if free < 1<<30 {
 				hint = "(sin espacio libre)"
 			}
@@ -430,21 +427,21 @@ func (m Model) viewManual(w int) string {
 		if p.New {
 			name = "(nueva)"
 			if p.SizeGB == 0 {
-				size = sysinfo.HumanSize(m.restBytes(r.disk)) + " (resto)"
+				size = sysinfo.HumanSize(m.restBytes(r.disk)) + " resto"
 			}
 		}
 		mount := p.Mount
 		if mount == "" {
 			mount = "—"
 		}
-		fmtTxt := "[ ] conservar"
+		fmtTxt := "[ ]"
 		if p.Format {
-			fmtTxt = "[x] sí"
+			fmtTxt = "[x]"
 		}
-		line = fmt.Sprintf("%-18s %-14s %-8s %-10s %s", name, size, p.FS, mount, fmtTxt)
 		if p.Windows {
-			line += "  " + sViolet.Render("Windows")
+			name += " (Win)"
 		}
+		line = fmt.Sprintf("%-16s %-13s %-7s %-7s %s", name, size, p.FS, mount, fmtTxt)
 		if selected {
 			line = sSel.Width(w).Render(sAccent.Render("› ") + sBright.Render(line))
 		} else {
@@ -469,6 +466,6 @@ func (m Model) viewManual(w int) string {
 		checks = append(checks, sViolet.Render("i Windows detectado: se agrega al menú de arranque"))
 	}
 	b.WriteString(strings.Join(checks, "\n") + "\n")
-	b.WriteString(sDim.Render("n nueva · d borrar nueva · f formato · m montar en · x formatear · s tamaño"))
+	b.WriteString(sDim.Render("n nueva · d borrar · f formato · m montar · x formatear · s tamaño"))
 	return b.String()
 }
