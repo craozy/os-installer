@@ -20,7 +20,9 @@ const (
 	typeESP     = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 	typeMSR     = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
 	gib         = 1 << 30
-	lsblkFields = "NAME,PATH,SIZE,TYPE,FSTYPE,PARTTYPE,PARTN,LABEL,MODEL,ROTA"
+	lsblkFields = "NAME,PATH,SIZE,TYPE,FSTYPE,PARTTYPE,PARTN,LABEL,MODEL,ROTA,TRAN"
+	// liveMount es donde la ISO live de CachyOS (archiso) monta el USB de arranque.
+	liveMount = "/run/archiso/bootmnt"
 )
 
 // Part es una partición que ya existe.
@@ -36,12 +38,16 @@ type Disk struct {
 	Path, Model, Size    string
 	SizeBytes, FreeBytes int64
 	Rotational           bool
+	Transport            string // usb, nvme, sata...
 	Parts                []Part
 	HasWindows           bool
 }
 
-// Kind devuelve "SSD" o "HDD".
+// Kind devuelve "USB", "SSD" o "HDD".
 func (d Disk) Kind() string {
+	if d.Transport == "usb" {
+		return "USB"
+	}
 	if d.Rotational {
 		return "HDD"
 	}
@@ -152,6 +158,7 @@ type lsblkDev struct {
 	Label    *string    `json:"label"`
 	Model    *string    `json:"model"`
 	Rota     flexBool   `json:"rota"`
+	Tran     *string    `json:"tran"`
 	Children []lsblkDev `json:"children"`
 }
 
@@ -175,7 +182,7 @@ func ParseLsblk(data []byte) ([]Disk, error) {
 		if d.Type != "disk" {
 			continue
 		}
-		disk := Disk{Path: d.Path, Model: str(d.Model), SizeBytes: int64(d.Size), Rotational: bool(d.Rota)}
+		disk := Disk{Path: d.Path, Model: str(d.Model), SizeBytes: int64(d.Size), Rotational: bool(d.Rota), Transport: str(d.Tran)}
 		used := int64(0)
 		for _, c := range d.Children {
 			if c.Type != "part" {
@@ -234,6 +241,7 @@ func Detect() Info {
 	if out, err := exec.Command("lsblk", "-J", "-b", "-o", lsblkFields).Output(); err == nil {
 		info.Disks, _ = ParseLsblk(out)
 	}
+	info.Disks = withoutLiveMedium(info.Disks, liveDisk())
 	for di := range info.Disks {
 		for pi := range info.Disks[di].Parts {
 			p := &info.Disks[di].Parts[pi]
@@ -306,4 +314,37 @@ func hasWindowsBootloader(dev string) bool {
 	defer exec.Command("umount", dir).Run()
 	_, err = os.Stat(filepath.Join(dir, "EFI", "Microsoft", "Boot", "bootmgfw.efi"))
 	return err == nil
+}
+
+// liveDisk devuelve el disco desde el que arrancó la ISO live (el USB del instalador).
+func liveDisk() string {
+	out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", liveMount).Output()
+	if err != nil {
+		return ""
+	}
+	src := strings.TrimSpace(string(out))
+	if src == "" {
+		return ""
+	}
+	// El padre de la partición es el disco: /dev/sdb1 -> /dev/sdb.
+	if pk, err := exec.Command("lsblk", "-n", "-d", "-o", "PKNAME", src).Output(); err == nil {
+		if name := strings.TrimSpace(string(pk)); name != "" {
+			return "/dev/" + name
+		}
+	}
+	return src
+}
+
+// withoutLiveMedium saca de la lista el USB del instalador, para no borrarlo por error.
+func withoutLiveMedium(disks []Disk, live string) []Disk {
+	if live == "" {
+		return disks
+	}
+	var out []Disk
+	for _, d := range disks {
+		if d.Path != live {
+			out = append(out, d)
+		}
+	}
+	return out
 }
