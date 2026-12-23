@@ -21,6 +21,7 @@ type Event struct {
 	Title, Line string
 	Done        bool
 	Err         error
+	Warnings    []string // pasos opcionales que fallaron (solo en el evento final)
 }
 
 // Run ejecuta los pasos en orden y se detiene en el primer error.
@@ -33,6 +34,7 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 		}
 	}
 	total := len(steps)
+	var warnings []string
 	for i, st := range steps {
 		fmt.Fprintf(log, "\n== [%d/%d] %s\n", i+1, total, st.Title)
 		send(Event{Step: i + 1, Total: total, Title: st.Title})
@@ -46,6 +48,13 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 			if err := runAction(ctx, a, log, func(l string) {
 				send(Event{Step: i + 1, Total: total, Title: st.Title, Line: l})
 			}); err != nil {
+				if a.Optional {
+					w := "no se pudo: " + line
+					warnings = append(warnings, w)
+					fmt.Fprintln(log, "AVISO: "+w+": "+err.Error())
+					send(Event{Step: i + 1, Total: total, Title: st.Title, Line: "! " + w})
+					continue
+				}
 				err = fmt.Errorf("%s: %s: %w", st.Title, line, err)
 				fmt.Fprintln(log, "ERROR: "+err.Error())
 				send(Event{Step: i + 1, Total: total, Title: st.Title, Done: true, Err: err})
@@ -53,7 +62,7 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 			}
 		}
 	}
-	send(Event{Step: total, Total: total, Done: true})
+	send(Event{Step: total, Total: total, Done: true, Warnings: warnings})
 	return nil
 }
 

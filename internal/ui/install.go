@@ -170,7 +170,7 @@ func (m Model) onEvent(e runner.Event) (tea.Model, tea.Cmd) {
 		}
 	}
 	if e.Done {
-		m.done, m.err = true, e.Err
+		m.done, m.err, m.warnings = true, e.Err, e.Warnings
 		return m, nil
 	}
 	return m, waitEvent(m.events)
@@ -194,6 +194,12 @@ func (m Model) viewInstall(w int) string {
 		b.WriteString(sWarn.Width(w).Render(m.err.Error()) + "\n")
 	case m.done:
 		b.WriteString(sOK.Render("✓ Instalación terminada.") + "\n")
+		for _, warn := range m.warnings {
+			b.WriteString(sWarn.Width(w).Render("! "+warn) + "\n")
+		}
+		if len(m.warnings) > 0 {
+			b.WriteString(sDim.Render("Esos extras los podés instalar después con paru. El detalle está en el log.") + "\n")
+		}
 		if m.opts.DryRun {
 			b.WriteString(sText.Render("Era el modo de prueba: no se tocó nada. Los comandos están en el log.") + "\n")
 		} else {

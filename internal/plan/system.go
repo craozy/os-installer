@@ -29,9 +29,12 @@ type wmInfo struct{ pkg, portal, cmd string }
 var wms = map[string]wmInfo{
 	"hyprland": {"hyprland", "xdg-desktop-portal-hyprland", "Hyprland"},
 	"niri":     {"niri", "xdg-desktop-portal-gnome", "niri-session"},
-	"mangowc":  {"", "xdg-desktop-portal-wlr", "mango"}, // mangowc va por paru
+	"mangowc":  {"", "xdg-desktop-portal-wlr", "mango"}, // en el AUR se llama mangowm-git
 	"sway":     {"sway", "xdg-desktop-portal-wlr", "sway"},
 }
+
+// aurNames traduce el id de la pantalla al nombre real del paquete en el AUR.
+var aurNames = map[string]string{"mangowc": "mangowm-git"}
 
 var extraPackages = map[string][]string{
 	"bluez": {"bluez", "bluez-utils"},
@@ -83,7 +86,7 @@ func Packages(c config.Config) (repo, aur []string) {
 	if wm.pkg != "" {
 		repo = append(repo, wm.pkg)
 	} else {
-		aur = append(aur, c.WM)
+		aur = append(aur, aurNames[c.WM])
 	}
 	repo = append(repo, wm.portal)
 	for _, id := range c.Packages {
@@ -195,19 +198,22 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	}
 
 	if len(aur) > 0 {
+		// paru no corre como root: se usa el usuario nuevo con un permiso temporal de sudo.
+		// Cada paquete va por separado y es opcional: si uno falla, la instalación sigue.
 		sudoTmp := "/etc/sudoers.d/99-os-installer"
-		steps = append(steps, Step{Title: "Paquetes extra con paru (AUR)", Actions: []Action{
-			write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n"),
-			{Argv: append([]string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User,
-				"paru", "-S", "--needed", "--noconfirm", "--skipreview"}, aur...)},
-			run("rm", "-f", Target+sudoTmp),
-		}})
+		acts := []Action{write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n")}
+		for _, pkg := range aur {
+			acts = append(acts, Action{Optional: true, Argv: []string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User,
+				"paru", "-S", "--needed", "--noconfirm", "--skipreview", pkg}})
+		}
+		acts = append(acts, run("rm", "-f", Target+sudoTmp))
+		steps = append(steps, Step{Title: "Paquetes extra con paru (AUR)", Actions: acts})
 	}
 
 	if has(c.Packages, "folio") {
 		steps = append(steps, Step{Title: "Instalando folio", Actions: []Action{
-			chroot("curl", "-fL", "-o", "/tmp/folio.pkg.tar.zst", FolioURL),
-			chroot("pacman", "-U", "--noconfirm", "/tmp/folio.pkg.tar.zst"),
+			optional(sh("arch-chroot " + Target + " curl -fL -o /tmp/folio.pkg.tar.zst " + FolioURL +
+				" && arch-chroot " + Target + " pacman -U --noconfirm /tmp/folio.pkg.tar.zst")),
 		}})
 	}
 
@@ -216,6 +222,11 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		run("umount", "-R", Target),
 	}})
 	return steps
+}
+
+func optional(a Action) Action {
+	a.Optional = true
+	return a
 }
 
 func withStdin(a Action, stdin string) Action {

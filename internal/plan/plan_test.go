@@ -99,3 +99,12 @@ func TestManualFormatsOnlyMarked(t *testing.T) {
 		t.Error("formateó una partición marcada para conservar")
 	}
 }
+
+func TestMangoFromAUR(t *testing.T) {
+	c := baseConfig()
+	c.WM = "mangowc"
+	_, aur := Packages(c)
+	if !has(aur, "mangowm-git") {
+		t.Errorf("MangoWC se instala como mangowm-git desde el AUR, aur=%v", aur)
+	}
+}

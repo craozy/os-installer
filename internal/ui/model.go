@@ -104,6 +104,7 @@ type Model struct {
 	lines    []string
 	done     bool
 	err      error
+	warnings []string
 }
 
 // New arma el modelo con los valores por defecto del diseño.
