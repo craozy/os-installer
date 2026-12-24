@@ -183,7 +183,7 @@ func (m Model) onEvent(e runner.Event) (tea.Model, tea.Cmd) {
 		}
 	}
 	if e.Done {
-		m.done, m.err, m.warnings = true, e.Err, e.Warnings
+		m.done, m.err, m.warnings, m.elapsed = true, e.Err, e.Warnings, e.Elapsed
 		return m, nil
 	}
 	return m, waitEvent(m.events)
@@ -203,7 +203,7 @@ func (m Model) viewInstall(w, h int) string {
 	case m.done && m.err != nil:
 		title = sWarn.Bold(true).Render("✗ Falló el paso: " + m.curTitle)
 	case m.done:
-		title = sOK.Bold(true).Render("✓ Instalación terminada")
+		title = sOK.Bold(true).Render("✓ Instalación terminada") + sDim.Render(" · tardó "+m.elapsed.Round(time.Second).String())
 	default:
 		title = m.spin.View() + " " + title
 	}
@@ -211,7 +211,7 @@ func (m Model) viewInstall(w, h int) string {
 	b = append(b, spread(w, title, "", sAccent.Bold(true).Render(fmt.Sprintf("%.0f%%", pct*100))))
 	b = append(b, progressBar(w, pct))
 	elapsed := ""
-	if !m.started.IsZero() {
+	if !m.started.IsZero() && !m.done {
 		elapsed = fmt.Sprintf(" · lleva %d min", int(time.Since(m.started).Minutes()))
 	}
 	b = append(b, sDim.Render(fmt.Sprintf("paso %d de %d", m.curStep, m.total)+elapsed), "")

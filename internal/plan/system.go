@@ -17,11 +17,39 @@ const FolioURL = "https://pkgs.omarchy.org/edge/x86_64/folio-0.4.0-2-x86_64.pkg.
 var CraftApps = []string{"wordcraft-bin", "gridcraft-bin", "pdfcraft-bin", "deckcraft-bin"}
 
 var basePackages = []string{
-	"base", "base-devel", "linux-firmware", "networkmanager",
+	"base", "base-devel", "linux-firmware", "networkmanager", "mkinitcpio",
 	"pipewire", "pipewire-pulse", "wireplumber", "sudo", "paru",
 	"zram-generator", "greetd", "greetd-tuigreet", "dosfstools",
 	// Repositorios de CachyOS en el sistema nuevo (llaves y listas de servidores).
 	"cachyos-keyring", "cachyos-mirrorlist", "cachyos-v3-mirrorlist", "cachyos-v4-mirrorlist",
+}
+
+// Para instalar más rápido.
+const (
+	// initramfsHook es el hook de mkinitcpio que regenera el initramfs cada vez
+	// que se instala algo que lo toca (kernel, drivers). Mientras instalamos se
+	// apaga y se genera una sola vez, antes del gestor de arranque.
+	initramfsHook = "/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
+
+	// makepkgTmp hace que lo que se compila del AUR use todos los núcleos y no
+	// pierda tiempo comprimiendo. Se borra al terminar.
+	makepkgTmp     = "/etc/makepkg.conf.d/90-os-installer.conf"
+	makepkgTmpConf = "# Temporal: solo mientras instala os-installer.\nMAKEFLAGS=\"-j$(nproc)\"\nPKGEXT='.pkg.tar'\n"
+
+	// parallelDownloads deja que pacman baje 10 paquetes a la vez. Se cambia en
+	// la ISO y después ese pacman.conf se copia al sistema nuevo.
+	parallelDownloads = `sed -i -E '/^#?ParallelDownloads/d' /etc/pacman.conf && sed -i '/^\[options\]/a ParallelDownloads = 10' /etc/pacman.conf`
+
+	// rankMirrors ordena los servidores por velocidad desde donde estás. La ISO
+	// trae cachyos-rate-mirrors pero no lo corre sola. Solo reemplaza las listas
+	// si le fue bien; si no, quedan las de la ISO.
+	rankMirrors = "if command -v cachyos-rate-mirrors >/dev/null; then timeout 180 cachyos-rate-mirrors; " +
+		"else echo 'no está cachyos-rate-mirrors: quedan los servidores de la ISO'; fi"
+)
+
+// asUser corre un comando como el usuario nuevo, adentro del sistema nuevo.
+func asUser(c config.Config, cmd string) Action {
+	return Action{Argv: []string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User, "bash", "-c", cmd}}
 }
 
 // minimalDesktop es lo que se instala cuando no se elige una shell del escritorio.
@@ -164,6 +192,14 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	wins := windowsESPs(c, sys, d)
 	var steps []Step
 
+	steps = append(steps, Step{Title: "Preparando las descargas", Actions: []Action{
+		optional(sh(parallelDownloads)),
+		optional(sh(rankMirrors)),
+		// Se apaga en la ISO (pacstrap usa sus hooks) y en el sistema nuevo (chwd y
+		// otros instalan desde adentro). Si no se pudiera, solo tarda un poco más.
+		optional(sh("mkdir -p /etc/pacman.d/hooks " + Target + "/etc/pacman.d/hooks && ln -sf /dev/null " + initramfsHook +
+			" && ln -sf /dev/null " + Target + initramfsHook)),
+	}})
 	steps = append(steps, Step{Title: "Instalando paquetes (pacstrap)", Actions: []Action{
 		run(append([]string{"pacstrap", "-K", Target}, repo...)...),
 	}})
@@ -172,7 +208,8 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	// se instale después (chwd, paru) no encuentra los paquetes de CachyOS.
 	steps = append(steps, Step{Title: "Repositorios de CachyOS", Actions: []Action{
 		run("cp", "-f", "/etc/pacman.conf", Target+"/etc/pacman.conf"),
-		sh("cp -f /etc/pacman.d/*mirrorlist* " + Target + "/etc/pacman.d/"),
+		sh("cp -f /etc/pacman.d/*mirrorlist " + Target + "/etc/pacman.d/"), // sin las copias -backup
+		write(makepkgTmp, makepkgTmpConf),
 		chroot("pacman-key", "--populate", "archlinux", "cachyos"),
 		chroot("pacman", "-Sy"),
 	}})
@@ -221,6 +258,12 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		chroot(append([]string{"systemctl", "enable"}, services...)...),
 	}})
 
+	// El initramfs se genera acá una sola vez, con el kernel y los drivers ya
+	// instalados. Este paso no es opcional: sin initramfs el sistema no arranca.
+	steps = append(steps, Step{Title: "Generando el initramfs", Actions: []Action{
+		run("rm", "-f", initramfsHook, Target+initramfsHook),
+		chroot("mkinitcpio", "-P"),
+	}})
 	steps = append(steps, Step{Title: "Gestor de arranque (" + c.Bootloader + ")", Actions: bootActions(c, d, wins)})
 	if len(wins) > 0 && c.Bootloader != "systemd-boot" {
 		steps[len(steps)-1].Title += " + Windows"
@@ -228,12 +271,16 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 
 	if len(aur) > 0 {
 		// paru no corre como root: se usa el usuario nuevo con un permiso temporal de sudo.
-		// Cada paquete va por separado y es opcional: si uno falla, la instalación sigue.
+		// Primero todos juntos (una sola consulta y descarga). Si alguno falla, se
+		// reintentan de a uno los que faltan: así el resto queda y se avisa cuál no.
 		sudoTmp := "/etc/sudoers.d/99-os-installer"
-		acts := []Action{write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n")}
+		paru := "paru -S --needed --noconfirm --skipreview "
+		acts := []Action{
+			write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n"),
+			asUser(c, paru+strings.Join(aur, " ")+" || true"),
+		}
 		for _, pkg := range aur {
-			acts = append(acts, Action{Optional: true, Argv: []string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User,
-				"paru", "-S", "--needed", "--noconfirm", "--skipreview", pkg}})
+			acts = append(acts, optional(asUser(c, "pacman -Qq "+pkg+" >/dev/null 2>&1 || "+paru+pkg)))
 		}
 		acts = append(acts, run("rm", "-f", Target+sudoTmp))
 		steps = append(steps, Step{Title: "Paquetes extra con paru (AUR)", Actions: acts})
@@ -269,6 +316,7 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	}
 
 	steps = append(steps, Step{Title: "Terminando", Actions: []Action{
+		run("rm", "-f", Target+makepkgTmp),
 		run("sync"),
 		// pacman-key deja andando gpg-agent adentro del sistema nuevo y no deja desmontar.
 		optional(chroot("gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all")),

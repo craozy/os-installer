@@ -21,7 +21,8 @@ func TestRunDryRun(t *testing.T) {
 	if err := Run(context.Background(), steps, true, &log, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(log.String(), "$ echo hola") || !strings.Contains(log.String(), "$ escribir "+file) {
+	if !strings.Contains(log.String(), "$ echo hola") || !strings.Contains(log.String(), "$ escribir "+file) ||
+		!strings.Contains(log.String(), "== Tiempos") || !strings.Contains(log.String(), "total") {
 		t.Errorf("log inesperado:\n%s", log.String())
 	}
 	if _, err := os.Stat(file); err == nil {

@@ -119,6 +119,7 @@ type Model struct {
 	curTitle string
 	titles   []string // títulos de todos los pasos del plan
 	started  time.Time
+	elapsed  time.Duration // lo que tardó, cuando termina
 	lines    []string
 	done     bool
 	err      error

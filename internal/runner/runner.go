@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/craozy/os-installer/internal/plan"
 )
@@ -21,8 +22,12 @@ type Event struct {
 	Title, Line string
 	Done        bool
 	Err         error
-	Warnings    []string // pasos opcionales que fallaron (solo en el evento final)
+	Warnings    []string      // pasos opcionales que fallaron (solo en el evento final)
+	Elapsed     time.Duration // lo que tardó toda la instalación (solo en el evento final)
 }
+
+// dur muestra una duración redondeada a segundos, por ejemplo "1m23s".
+func dur(d time.Duration) string { return d.Round(time.Second).String() }
 
 // Run ejecuta los pasos en orden y se detiene en el primer error.
 // Con dryRun solo escribe los comandos en el log. Si events no es nil,
@@ -35,7 +40,22 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 	}
 	total := len(steps)
 	var warnings []string
+	// Cuánto tarda cada paso, para saber dónde se va el tiempo.
+	start := time.Now()
+	type timing struct {
+		title string
+		d     time.Duration
+	}
+	var times []timing
+	summary := func() {
+		fmt.Fprintln(log, "\n== Tiempos")
+		for _, t := range times {
+			fmt.Fprintf(log, "%9s  %s\n", dur(t.d), t.title)
+		}
+		fmt.Fprintf(log, "%9s  total\n", dur(time.Since(start)))
+	}
 	for i, st := range steps {
+		stepStart := time.Now()
 		fmt.Fprintf(log, "\n== [%d/%d] %s\n", i+1, total, st.Title)
 		send(Event{Step: i + 1, Total: total, Title: st.Title})
 		for _, a := range st.Actions {
@@ -57,12 +77,18 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 				}
 				err = fmt.Errorf("%s: %s: %w", st.Title, line, err)
 				fmt.Fprintln(log, "ERROR: "+err.Error())
-				send(Event{Step: i + 1, Total: total, Title: st.Title, Done: true, Err: err})
+				times = append(times, timing{st.Title, time.Since(stepStart)})
+				summary()
+				send(Event{Step: i + 1, Total: total, Title: st.Title, Done: true, Err: err, Elapsed: time.Since(start)})
 				return err
 			}
 		}
+		d := time.Since(stepStart)
+		times = append(times, timing{st.Title, d})
+		fmt.Fprintf(log, "-- listo en %s\n", dur(d))
 	}
-	send(Event{Step: total, Total: total, Done: true, Warnings: warnings})
+	summary()
+	send(Event{Step: total, Total: total, Done: true, Warnings: warnings, Elapsed: time.Since(start)})
 	return nil
 }
 
