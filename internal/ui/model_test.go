@@ -44,7 +44,8 @@ func walkTo(t *testing.T, m Model, target stepID) Model {
 }
 
 func fillUser(t *testing.T, m Model) Model {
-	return press(t, m, tab, tab, typeText("juan"), tab, typeText("clave"), tab, typeText("clave"), enter)
+	// El foco arranca en "Nombre completo"; tab pasa a Usuario, Contraseña y Repetir.
+	return press(t, m, tab, typeText("juan"), tab, typeText("clave"), tab, typeText("clave"), enter)
 }
 
 func TestWalkHappyPath(t *testing.T) {
@@ -82,6 +83,7 @@ func TestInstallDryRun(t *testing.T) {
 	m = walkTo(t, m, sConfirm)
 	next, cmd := m.Update(enter)
 	m = next.(Model)
+	_ = m.View() // recién arrancada, antes del primer paso
 	for cmd != nil && !m.done {
 		msg := cmd()
 		if msg == nil {
@@ -89,6 +91,7 @@ func TestInstallDryRun(t *testing.T) {
 		}
 		next, cmd = m.Update(msg)
 		m = next.(Model)
+		_ = m.View()
 	}
 	if !m.done || m.err != nil {
 		t.Fatalf("la instalación de prueba debería terminar bien: done=%v err=%v", m.done, m.err)

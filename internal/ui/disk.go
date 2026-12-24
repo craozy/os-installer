@@ -360,16 +360,15 @@ func newPart(parts []config.Partition, disk string) config.Partition {
 
 func (m Model) viewDisk(w int) string {
 	var b strings.Builder
-	var opts []string
+	var pills []string
 	for i, name := range modeNames {
 		if config.DiskMode(i) == m.mode {
-			opts = append(opts, sAccent.Render("(•) ")+sBright.Render(name))
+			pills = append(pills, sBadge.Render(name))
 		} else {
-			opts = append(opts, sDim.Render("( ) "+name))
+			pills = append(pills, sChip.Render(name))
 		}
 	}
-	b.WriteString(strings.Join(opts, "   ") + "\n")
-	b.WriteString(sDim.Render(modeDetails[m.mode]+" · tab cambia de modo") + "\n\n")
+	b.WriteString(strings.Join(pills, " ") + "  " + sDim.Render(modeDetails[m.mode]+" · tab cambia de modo") + "\n\n")
 
 	switch m.mode {
 	case config.ModeManual:
@@ -410,7 +409,7 @@ func (m Model) viewAuto(w int) string {
 	var rows []string
 	for i, d := range m.sys.Disks {
 		t, warn := diskTag(d)
-		rows = append(rows, optionRow(w, i == m.autoDisk, d.Path, fmt.Sprintf("%s · %s · %s", d.Model, d.Size, d.Kind()), t, warn))
+		rows = append(rows, optionBlock(w, i == m.autoDisk, d.Path, t, warn, sDim.Render(fmt.Sprintf("%s · %s · %s", d.Model, d.Size, d.Kind()))))
 	}
 	rows = append(rows, "", m.fsRow(w))
 	if len(m.sys.Disks) > 0 {
@@ -418,7 +417,7 @@ func (m Model) viewAuto(w int) string {
 		root := sysinfo.HumanSize(d.SizeBytes - 1<<30)
 		rows = append(rows, "", sDim.Render("Así va a quedar "+d.Path+":"),
 			lipgloss.NewStyle().Background(lipgloss.Color("#2a2340")).Foreground(lipgloss.Color("#d4c9ff")).Render(" EFI · 1 GB · fat32 ")+
-				lipgloss.NewStyle().Background(lipgloss.Color("#123a36")).Foreground(lipgloss.Color("#a6f3e5")).Width(max(w-22, 20)).
+				lipgloss.NewStyle().Background(cAccent).Foreground(cDark).Bold(true).Width(max(w-22, 20)).
 					Render(" / (raíz) · "+root+" · "+m.fs.value()),
 			sDim.Render("swap: zram (usa la RAM, no ocupa una partición)"))
 	}
@@ -430,7 +429,7 @@ func (m Model) viewDual(w int) string {
 	for i, d := range m.sys.Disks {
 		t, warn := diskTag(d)
 		label := fmt.Sprintf("%s · %s · %s libres", d.Path, d.Size, sysinfo.HumanSize(d.FreeBytes))
-		rows = append(rows, optionRow(w, i == m.dualDisk, label, "", t, warn && !d.HasWindows))
+		rows = append(rows, optionBlock(w, i == m.dualDisk, label, t, warn && !d.HasWindows))
 	}
 	if len(m.sys.Disks) > 0 {
 		d := m.sys.Disks[m.dualDisk]
@@ -459,8 +458,12 @@ func (m Model) viewManual(w int) string {
 	lastDisk := ""
 	for i, r := range m.manualRows() {
 		if r.disk != lastDisk {
+			if lastDisk != "" {
+				b.WriteString("\n")
+			}
 			if d, ok := m.sys.Disk(r.disk); ok {
 				b.WriteString(sBright.Render(d.Path) + sDim.Render(fmt.Sprintf(" · %s · %s ", d.Model, d.Size)) + tag(d.Kind(), false) + "\n")
+				b.WriteString(m.diskBar(r.disk, w) + "\n")
 			}
 			b.WriteString(header + "\n")
 			lastDisk = r.disk
@@ -475,7 +478,7 @@ func (m Model) viewManual(w int) string {
 				hint = "(sin espacio libre)"
 			}
 			if selected {
-				b.WriteString(sSel.Width(w).Render(sAccent.Render("› "+line+" "+hint)) + "\n")
+				b.WriteString(sSel.Width(w).Render(sAccent.Render("› ")+sBright.Render(line)+" "+sDim.Render(hint)) + "\n")
 			} else {
 				b.WriteString("  " + sAccent.Render(line) + " " + sDim.Render(hint) + "\n")
 			}
@@ -513,8 +516,13 @@ func (m Model) viewManual(w int) string {
 			line = sSel.Width(w).Render(sAccent.Render("› ") + sBright.Render(line))
 		} else {
 			style := sText
-			if (p.Windows && p.Format) || p.Delete {
+			switch {
+			case (p.Windows && p.Format) || p.Delete:
 				style = sWarn
+			case p.Windows:
+				style = sViolet
+			case p.New:
+				style = sAccent
 			}
 			line = "  " + style.Render(line)
 		}
@@ -532,11 +540,56 @@ func (m Model) viewManual(w int) string {
 	if m.windowsSurvives() {
 		checks = append(checks, sViolet.Render("i Windows detectado: se agrega al menú de arranque"))
 	}
-	b.WriteString(strings.Join(checks, "\n") + "\n")
-	if m.sizeEdit {
-		b.WriteString(sAccent.Render("Tamaño en GB + enter (vacío = el resto) · esc cancela"))
-	} else {
-		b.WriteString(sDim.Render("n nueva · d borrar · f formato · m montar · x formatear · s tamaño"))
-	}
+	b.WriteString(strings.Join(checks, "\n"))
 	return b.String()
+}
+
+// diskBar dibuja cómo queda repartido el disco: Windows en azul, la raíz de
+// CachyOS en rosa, otras particiones nuevas o montadas en rosa apagado, lo que
+// no se toca en gris y el espacio libre punteado.
+func (m Model) diskBar(disk string, w int) string {
+	d, ok := m.sys.Disk(disk)
+	if !ok || d.SizeBytes <= 0 {
+		return ""
+	}
+	type seg struct {
+		bytes int64
+		col   lipgloss.Color
+	}
+	var segs []seg
+	for _, p := range m.manual {
+		if p.Disk != disk || p.Delete {
+			continue
+		}
+		b := p.Bytes
+		if p.New {
+			b = int64(p.SizeGB) << 30
+			if p.SizeGB == 0 {
+				b = m.restBytes(disk)
+			}
+		}
+		col := cBorder
+		switch {
+		case p.Windows:
+			col = cWinBlue
+		case p.Mount == "/":
+			col = cAccent
+		case p.New || p.Mount != "":
+			col = cAccent2
+		}
+		segs = append(segs, seg{b, col})
+	}
+	var out strings.Builder
+	used := 0
+	for _, sg := range segs {
+		n := int(float64(sg.bytes) / float64(d.SizeBytes) * float64(w))
+		if sg.bytes > 0 && n == 0 {
+			n = 1 // que se vea aunque sea chiquita
+		}
+		n = min(n, w-used)
+		out.WriteString(lipgloss.NewStyle().Foreground(sg.col).Render(strings.Repeat("█", n)))
+		used += n
+	}
+	out.WriteString(lipgloss.NewStyle().Foreground(cLine).Render(strings.Repeat("░", max(w-used, 0))))
+	return out.String()
 }
