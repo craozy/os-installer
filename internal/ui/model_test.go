@@ -60,6 +60,9 @@ func TestWalkHappyPath(t *testing.T) {
 	if c.Mode != config.ModeAuto || c.Disk != "/dev/sda" || c.User != "juan" || c.Bootloader != "limine" {
 		t.Errorf("config inesperada: %+v", c)
 	}
+	if c.Locale != "en_US.UTF-8" || c.Keymap != "us" || c.Timezone != "America/Argentina/Buenos_Aires" || c.Hostname != "arch" {
+		t.Errorf("valores por defecto inesperados: idioma %s, teclado %s, zona %s, equipo %s", c.Locale, c.Keymap, c.Timezone, c.Hostname)
+	}
 }
 
 func TestWalkDual(t *testing.T) {

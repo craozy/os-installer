@@ -61,6 +61,25 @@ func (c *choice) move(d int) {
 
 func (c *choice) value() string { return c.items[c.sel].Value }
 
+// Valores que vienen marcados de entrada. La zona horaria queda en la primera
+// de la lista (Buenos Aires).
+const (
+	defaultLocale   = "en_US.UTF-8"
+	defaultKeymap   = "us"
+	defaultHostname = "arch"
+)
+
+// preselect arma una lista con la opción value ya elegida (o la primera si no está).
+func preselect(items []item, value string) *choice {
+	c := &choice{items: items}
+	for i, it := range items {
+		if it.Value == value {
+			c.sel = i
+		}
+	}
+	return c
+}
+
 // Model es el estado de todo el instalador.
 type Model struct {
 	sys  sysinfo.Info
@@ -114,8 +133,8 @@ func New(sys sysinfo.Info, opts Options) Model {
 	m := Model{
 		sys: sys, opts: opts, width: 110, height: 34,
 		lists: map[stepID]*choice{
-			sLang:   {items: langItems},
-			sKeymap: {items: keymapItems},
+			sLang:   preselect(langItems, defaultLocale),
+			sKeymap: preselect(keymapItems, defaultKeymap),
 			sTZ:     {items: tzItems},
 			sBoot:   {items: bootItems},
 			sKernel: {items: kernelItems},
@@ -149,7 +168,7 @@ func New(sys sysinfo.Info, opts Options) Model {
 		ph, val string
 		pass    bool
 	}{
-		{"cachy-pc", "cachy-pc", false},
+		{defaultHostname, defaultHostname, false},
 		{"Tu nombre", "", false},
 		{"ej: juan", "", false},
 		{"••••••••", "", true},
