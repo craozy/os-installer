@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/craozy/os-installer/internal/config"
 	"github.com/craozy/os-installer/internal/plan"
@@ -74,12 +75,18 @@ func (m Model) viewConfirm(w int) string {
 		{"Paquetes extra", pk},
 	}
 	var b strings.Builder
-	for _, r := range rows {
+	sep := lipgloss.NewStyle().Foreground(lipgloss.Color("#1d222d")).Render(strings.Repeat("─", w))
+	for i, r := range rows {
+		if i > 0 && i%4 == 0 {
+			b.WriteString(sep + "\n")
+		}
 		b.WriteString(sDim.Render(fmt.Sprintf("%-22s", r[0])) + sBright.Render(r[1]) + "\n")
 	}
-	b.WriteString("\n" + sWarn.Width(w).Render("! "+m.warnText()))
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#5a2e2e")).
+		Padding(0, 1).Width(w - 2)
+	b.WriteString("\n" + box.Render(sWarn.Bold(true).Render("! ")+sWarn.Render(m.warnText())))
 	if m.opts.DryRun {
-		b.WriteString("\n\n" + sViolet.Render("i Modo de prueba: al instalar solo se muestran los comandos."))
+		b.WriteString("\n" + sViolet.Render("i Modo de prueba: al instalar solo se muestran los comandos."))
 	}
 	return b.String()
 }
@@ -122,6 +129,11 @@ func (m Model) startInstall() (tea.Model, tea.Cmd) {
 	steps := plan.Build(m.Config(), m.sys)
 	m.step = sInstall
 	m.total = len(steps)
+	m.started = time.Now()
+	m.titles = nil
+	for _, st := range steps {
+		m.titles = append(m.titles, st.Title)
+	}
 
 	var logw io.Writer = m.opts.Log
 	if logw == nil {
@@ -177,8 +189,7 @@ func (m Model) onEvent(e runner.Event) (tea.Model, tea.Cmd) {
 	return m, waitEvent(m.events)
 }
 
-func (m Model) viewInstall(w int) string {
-	var b strings.Builder
+func (m Model) viewInstall(w, h int) string {
 	pct := 0.0
 	if m.total > 0 {
 		pct = float64(m.curStep-1) / float64(m.total)
@@ -186,39 +197,94 @@ func (m Model) viewInstall(w int) string {
 			pct = 1
 		}
 	}
-	m.bar.Width = max(w-10, 20)
-	b.WriteString(m.bar.ViewAs(pct) + " " + sBright.Render(fmt.Sprintf("%3.0f%%", pct*100)) + "\n\n")
+	var b []string
+	title := sBright.Render(m.curTitle)
+	switch {
+	case m.done && m.err != nil:
+		title = sWarn.Bold(true).Render("✗ Falló el paso: " + m.curTitle)
+	case m.done:
+		title = sOK.Bold(true).Render("✓ Instalación terminada")
+	default:
+		title = m.spin.View() + " " + title
+	}
+	pct = min(max(pct, 0), 1)
+	b = append(b, spread(w, title, "", sAccent.Bold(true).Render(fmt.Sprintf("%.0f%%", pct*100))))
+	b = append(b, progressBar(w, pct))
+	elapsed := ""
+	if !m.started.IsZero() {
+		elapsed = fmt.Sprintf(" · lleva %d min", int(time.Since(m.started).Minutes()))
+	}
+	b = append(b, sDim.Render(fmt.Sprintf("paso %d de %d", m.curStep, m.total)+elapsed), "")
 
 	switch {
 	case m.done && m.err != nil:
-		b.WriteString(sWarn.Render("✗ Falló el paso: "+m.curTitle) + "\n")
-		b.WriteString(sWarn.Width(w).Render(m.err.Error()) + "\n")
+		b = append(b, sWarn.Width(w).Render(m.err.Error()), "")
 	case m.done:
-		b.WriteString(sOK.Render("✓ Instalación terminada.") + "\n")
 		for _, warn := range m.warnings {
-			b.WriteString(sWarn.Width(w).Render("! "+warn) + "\n")
+			b = append(b, sWarn.Width(w).Render("! "+warn))
 		}
 		if len(m.warnings) > 0 {
-			b.WriteString(sDim.Render("Esos extras los podés instalar después con paru. El detalle está en el log.") + "\n")
+			b = append(b, sDim.Render("Esos extras los podés instalar después con paru. El detalle está en el log."))
 		}
 		if m.opts.DryRun {
-			b.WriteString(sText.Render("Era el modo de prueba: no se tocó nada. Los comandos están en el log.") + "\n")
+			b = append(b, sText.Render("Era el modo de prueba: no se tocó nada. Los comandos están en el log."))
 		} else {
-			b.WriteString(sText.Render("Sacá el USB y reiniciá con: ") + sBright.Render("reboot") + "\n")
+			b = append(b, sText.Render("Sacá el USB y reiniciá con: ")+sBright.Render("reboot"))
 		}
-	default:
-		b.WriteString(m.spin.View() + " " + sBright.Render(fmt.Sprintf("[%d/%d] %s", m.curStep, m.total, m.curTitle)) + "\n")
+		b = append(b, "")
 	}
-	b.WriteString("\n")
+
+	// A la izquierda la lista de pasos, a la derecha las últimas líneas del log.
+	room := h - len(b)
+	leftW := min(34, w/3)
+	var stepsCol []string
+	for i, t := range m.titles {
+		n := i + 1
+		r := []rune(t)
+		if len(r) > leftW-3 {
+			t = string(r[:leftW-4]) + "…"
+		}
+		switch {
+		case n < m.curStep || (m.done && m.err == nil):
+			stepsCol = append(stepsCol, sOK.Render("✓ ")+sDim.Render(t))
+		case n == m.curStep && m.err != nil:
+			stepsCol = append(stepsCol, sWarn.Render("✗ "+t))
+		case n == m.curStep:
+			stepsCol = append(stepsCol, sAccent.Render("◐ ")+sBright.Render(t))
+		default:
+			stepsCol = append(stepsCol, sFaint.Render("· "+t))
+		}
+	}
+	if len(stepsCol) > room && m.curStep > 0 { // que el paso actual quede a la vista
+		from := min(max(m.curStep-room/2, 0), len(stepsCol)-room)
+		stepsCol = stepsCol[max(from, 0):]
+	}
+	logW := w - leftW - 2
+	var logLines []string
 	for _, l := range m.lines {
 		r := []rune(l)
-		if len(r) > w {
-			l = string(r[:w-1]) + "…"
+		if len(r) > logW-4 {
+			l = string(r[:logW-5]) + "…"
 		}
-		b.WriteString(sDim.Render(l) + "\n")
+		logLines = append(logLines, sDim.Render(l))
 	}
-	b.WriteString("\n" + sDim.Render("Log completo: "+m.opts.LogPath))
-	return b.String()
+	if len(logLines) == 0 {
+		logLines = []string{sFaint.Render("esperando salida…")}
+	}
+	logBox := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(cLine).Padding(0, 1).
+		Width(logW - 2).Render(strings.Join(logLines, "\n"))
+	cols := lipgloss.JoinHorizontal(lipgloss.Top,
+		lipgloss.NewStyle().Width(leftW).MaxHeight(max(room, 1)).Render(strings.Join(stepsCol, "\n")), "  ", logBox)
+	b = append(b, cols)
+	return strings.Join(b, "\n")
+}
+
+// progressBar es la barra de avance: rosa lo hecho, gris lo que falta.
+func progressBar(w int, pct float64) string {
+	pct = min(max(pct, 0), 1) // antes del primer paso el avance puede dar negativo
+	done := int(pct*float64(w) + 0.5)
+	return sAccent.Render(strings.Repeat("█", done)) +
+		lipgloss.NewStyle().Foreground(cLine).Render(strings.Repeat("█", w-done))
 }
 
 func shellLabel(id string) string {

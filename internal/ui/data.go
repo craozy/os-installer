@@ -126,13 +126,6 @@ type pkgItem struct {
 	On                       bool
 }
 
-// pkgColumns es cómo se reparten las categorías en las tres columnas.
-var pkgColumns = [][]string{
-	{"Terminales", "Shells", "Navegadores"},
-	{"Explorador de archivos", "Desarrollo", "Sistema"},
-	{"Oficina", "Multimedia", "Juegos", "IA"},
-}
-
 // craftID es el id de Craft Apps: no es un paquete, activa config.CraftApps.
 const craftID = "artcraft"
 
