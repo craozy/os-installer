@@ -150,29 +150,16 @@ func TestFasterInstall(t *testing.T) {
 	mustContain(t, text,
 		"ParallelDownloads = 10",
 		"cachyos-rate-mirrors",
-		"ln -sf /dev/null /etc/pacman.d/hooks/90-mkinitcpio-install.hook",
 		"MAKEFLAGS",
 		"rm -f /mnt/etc/makepkg.conf.d/90-os-installer.conf",
 		// Todos los del AUR en una sola llamada, y después de a uno los que falten.
 		"paru -S --needed --noconfirm --skipreview zen-browser-bin wordcraft-bin gridcraft-bin pdfcraft-bin deckcraft-bin || true",
 		"pacman -Qq zen-browser-bin >/dev/null 2>&1 || paru",
 	)
-	// El initramfs se genera una vez: después de los drivers y antes del arranque.
-	idx := func(prefix string) int {
-		for i, st := range steps {
-			if strings.HasPrefix(st.Title, prefix) {
-				return i
-			}
-		}
-		t.Fatalf("falta el paso %q", prefix)
-		return -1
-	}
-	gpu, initramfs, boot := idx("Drivers de video"), idx("Generando el initramfs"), idx("Gestor de arranque")
-	if !(gpu < initramfs && initramfs < boot) {
-		t.Errorf("orden inesperado: drivers %d, initramfs %d, arranque %d", gpu, initramfs, boot)
-	}
-	if st := steps[initramfs]; st.Actions[len(st.Actions)-1].Optional {
-		t.Error("generar el initramfs no puede ser opcional")
+	// El hook de mkinitcpio no se puede apagar: también copia el kernel a /boot
+	// y crea su preset (sin eso, mkinitcpio -P falla con "No presets found").
+	if strings.Contains(text, "90-mkinitcpio-install.hook") || strings.Contains(text, "mkinitcpio -P") {
+		t.Error("el hook de mkinitcpio tiene que quedar como viene")
 	}
 }
 

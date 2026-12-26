@@ -26,11 +26,6 @@ var basePackages = []string{
 
 // Para instalar más rápido.
 const (
-	// initramfsHook es el hook de mkinitcpio que regenera el initramfs cada vez
-	// que se instala algo que lo toca (kernel, drivers). Mientras instalamos se
-	// apaga y se genera una sola vez, antes del gestor de arranque.
-	initramfsHook = "/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
-
 	// makepkgTmp hace que lo que se compila del AUR use todos los núcleos y no
 	// pierda tiempo comprimiendo. Se borra al terminar.
 	makepkgTmp     = "/etc/makepkg.conf.d/90-os-installer.conf"
@@ -195,11 +190,10 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	steps = append(steps, Step{Title: "Preparando las descargas", Actions: []Action{
 		optional(sh(parallelDownloads)),
 		optional(sh(rankMirrors)),
-		// Se apaga en la ISO (pacstrap usa sus hooks) y en el sistema nuevo (chwd y
-		// otros instalan desde adentro). Si no se pudiera, solo tarda un poco más.
-		optional(sh("mkdir -p /etc/pacman.d/hooks " + Target + "/etc/pacman.d/hooks && ln -sf /dev/null " + initramfsHook +
-			" && ln -sf /dev/null " + Target + initramfsHook)),
 	}})
+	// El hook de mkinitcpio (90-mkinitcpio-install) NO se apaga: además del
+	// initramfs, copia el kernel a /boot y crea su preset en /etc/mkinitcpio.d.
+	// Sin él, el sistema no arranca.
 	steps = append(steps, Step{Title: "Instalando paquetes (pacstrap)", Actions: []Action{
 		run(append([]string{"pacstrap", "-K", Target}, repo...)...),
 	}})
@@ -258,12 +252,6 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		chroot(append([]string{"systemctl", "enable"}, services...)...),
 	}})
 
-	// El initramfs se genera acá una sola vez, con el kernel y los drivers ya
-	// instalados. Este paso no es opcional: sin initramfs el sistema no arranca.
-	steps = append(steps, Step{Title: "Generando el initramfs", Actions: []Action{
-		run("rm", "-f", initramfsHook, Target+initramfsHook),
-		chroot("mkinitcpio", "-P"),
-	}})
 	steps = append(steps, Step{Title: "Gestor de arranque (" + c.Bootloader + ")", Actions: bootActions(c, d, wins)})
 	if len(wins) > 0 && c.Bootloader != "systemd-boot" {
 		steps[len(steps)-1].Title += " + Windows"
