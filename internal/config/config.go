@@ -3,9 +3,10 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/craozy/os-installer/internal/lang"
 )
 
 // DiskMode es la forma de preparar el disco.
@@ -45,6 +46,7 @@ type Partition struct {
 
 // Config es el pedido completo.
 type Config struct {
+	Lang     string // idioma de la interfaz y del log: "en" o "es" (vacío = español)
 	Locale   string // es_AR.UTF-8
 	Keymap   string // latam es us-intl us
 	Timezone string // America/Argentina/Buenos_Aires
@@ -76,23 +78,24 @@ var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 
 // Validate revisa que el pedido se pueda instalar.
 func (c Config) Validate() error {
+	l := lang.Of(c.Lang)
 	var errs []string
 	if c.Hostname == "" {
-		errs = append(errs, "falta el nombre del equipo")
+		errs = append(errs, l.T("falta el nombre del equipo"))
 	}
 	if !userRe.MatchString(c.User) {
-		errs = append(errs, "el usuario tiene que ir en minúsculas, sin espacios")
+		errs = append(errs, l.T("el usuario tiene que ir en minúsculas, sin espacios"))
 	}
 	if c.Password == "" {
-		errs = append(errs, "falta la contraseña")
+		errs = append(errs, l.T("falta la contraseña"))
 	}
 	switch c.Mode {
 	case ModeAuto, ModeDual:
 		if c.Disk == "" {
-			errs = append(errs, "falta elegir el disco")
+			errs = append(errs, l.T("falta elegir el disco"))
 		}
 	case ModeManual:
-		errs = append(errs, ManualErrors(c.Parts)...)
+		errs = append(errs, ManualErrors(c.Parts, l)...)
 	}
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
@@ -101,20 +104,20 @@ func (c Config) Validate() error {
 }
 
 // ManualErrors devuelve los problemas del particionado manual (vacío si está todo bien).
-func ManualErrors(parts []Partition) []string {
+func ManualErrors(parts []Partition, l lang.Lang) []string {
 	var errs []string
 	seen := map[string]bool{}
 	var root, boot *Partition
 	for i := range parts {
 		p := &parts[i]
 		if p.Windows && (p.Format || p.Delete) {
-			errs = append(errs, fmt.Sprintf("%s es de Windows: no se puede formatear ni borrar", p.Path))
+			errs = append(errs, l.F("%s es de Windows: no se puede formatear ni borrar", p.Path))
 		}
 		if p.Delete || p.Mount == "" || p.Mount == "swap" {
 			continue
 		}
 		if seen[p.Mount] {
-			errs = append(errs, p.Mount+" está repetido")
+			errs = append(errs, l.F("%s está repetido", p.Mount))
 		}
 		seen[p.Mount] = true
 		switch p.Mount {
@@ -125,12 +128,12 @@ func ManualErrors(parts []Partition) []string {
 		}
 	}
 	if root == nil {
-		errs = append(errs, "falta asignar / (raíz)")
+		errs = append(errs, l.T("falta asignar / (raíz)"))
 	}
 	if boot == nil {
-		errs = append(errs, "falta /boot (EFI)")
+		errs = append(errs, l.T("falta /boot (EFI)"))
 	} else if boot.FS != "fat32" {
-		errs = append(errs, "/boot tiene que ser fat32")
+		errs = append(errs, l.T("/boot tiene que ser fat32"))
 	}
 	return errs
 }

@@ -63,9 +63,9 @@ func (m Model) View() string {
 	l := m.layout()
 
 	left := sAccent.Bold(true).Render("◆ os-installer")
-	right := sDim.Render(m.version() + " · ctrl+c salir")
+	right := sDim.Render(m.version() + " · " + m.T("ctrl+c salir"))
 	if m.step == sInstall && !m.done {
-		right = sDim.Render(m.version() + " · no apagues la máquina")
+		right = sDim.Render(m.version() + " · " + m.T("no apagues la máquina"))
 	}
 	header := spread(l.w, left, "", right)
 
@@ -78,8 +78,8 @@ func (m Model) View() string {
 		segs = append(segs, lipgloss.NewStyle().Foreground(c).Render("━━━"))
 	}
 	progress := center(l.w, strings.Join(segs, " "))
-	where := center(l.w, sDim.Render("paso ")+sBright.Render(fmt.Sprint(int(m.step)+1))+
-		sDim.Render(fmt.Sprintf(" de %d · %s", int(numSteps), steps[m.step].Label)))
+	where := center(l.w, sDim.Render(m.T("paso "))+sBright.Render(fmt.Sprint(int(m.step)+1))+
+		sDim.Render(m.F(" de %d · %s", int(numSteps), m.T(steps[m.step].Label))))
 
 	content := lipgloss.NewStyle().Width(l.innerW).MaxHeight(max(l.contentH, 1)).Render(m.panel(l.innerW, l.contentH))
 	inner := content
@@ -123,17 +123,17 @@ func (m Model) nav(w int) string {
 	}
 	switch m.step {
 	case sWelcome:
-		return center(w, enterBtn("Empezar →"))
+		return center(w, enterBtn(m.T("Empezar →")))
 	case sInstall:
 		if !m.done {
 			return ""
 		}
-		return spread(w, "", sDim.Render("el detalle está en "+m.opts.LogPath), enterBtn("Salir"))
+		return spread(w, "", sDim.Render(m.F("el detalle está en %s", m.opts.LogPath)), enterBtn(m.T("Salir")))
 	}
-	back := sDim.Render("esc") + sText.Render(" ← Atrás")
-	next := enterBtn("Siguiente →")
+	back := sDim.Render("esc") + sText.Render(m.T(" ← Atrás"))
+	next := enterBtn(m.T("Siguiente →"))
 	if m.step == sConfirm {
-		next = enterBtn("Instalar ahora")
+		next = enterBtn(m.T("Instalar ahora"))
 	}
 	hint := sDim.Render(m.hint())
 	if lipgloss.Width(back)+lipgloss.Width(hint)+lipgloss.Width(next)+4 > w {
@@ -147,32 +147,35 @@ func (m Model) nav(w int) string {
 func (m Model) hint() string {
 	switch m.step {
 	case sTZ:
-		return "/ filtrar · ↑↓ elegir"
+		return m.T("/ filtrar · ↑↓ elegir")
 	case sDisk:
 		if m.mode == config.ModeManual {
 			if m.sizeEdit {
-				return "tamaño en GB + enter · vacío = el resto · esc cancela"
+				return m.T("tamaño en GB + enter · vacío = el resto · esc cancela")
 			}
-			return "n nueva · d borrar · f formato · m montar · x formatear · s tamaño"
+			return m.T("n nueva · d borrar · f formato · m montar · x formatear · s tamaño")
 		}
-		return "tab modo · ↑↓ disco · ←→ formato"
+		return m.T("tab modo · ↑↓ disco · ←→ formato")
 	case sWM:
-		return "←→↑↓ elegir"
+		return m.T("←→↑↓ elegir")
 	case sUser:
-		return "tab cambia de campo · espacio marca"
+		return m.T("tab cambia de campo · espacio marca")
 	case sPkgs:
-		return fmt.Sprintf("%d elegidos · espacio prende/apaga", m.pkgCount())
+		return m.F("%d elegidos · espacio prende/apaga", m.pkgCount())
 	case sConfirm:
-		return "esc para cambiar algo"
+		return m.T("esc para cambiar algo")
 	}
-	return "↑↓ elegir"
+	return m.T("↑↓ elegir")
 }
 
 // chips son los atajos generales, abajo de todo.
 func (m Model) chips() string {
-	keys := []string{"↑↓ mover", "espacio marcar", "enter seguir", "esc volver"}
+	keys := []string{m.T("↑↓ mover"), m.T("espacio marcar"), m.T("enter seguir"), m.T("esc volver")}
+	if m.step == sWelcome {
+		keys = []string{m.T("←→ idioma"), m.T("enter empezar")}
+	}
 	if m.step == sInstall {
-		keys = []string{"el log completo queda en " + m.opts.LogPath}
+		keys = []string{m.F("el log completo queda en %s", m.opts.LogPath)}
 	}
 	var out []string
 	for _, k := range keys {

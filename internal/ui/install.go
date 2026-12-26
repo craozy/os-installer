@@ -20,16 +20,16 @@ type eventMsg runner.Event
 
 func (m Model) viewConfirm(w int) string {
 	c := m.Config()
-	label := func(l *choice) string { return l.items[l.sel].Label }
+	label := func(l *choice) string { return m.T(l.items[l.sel].Label) }
 	disk := ""
 	fs := c.RootFS
 	switch c.Mode {
 	case config.ModeAuto:
 		d := m.sys.Disks[m.autoDisk]
-		disk = d.Path + " · " + d.Size + " (se borra entero)"
+		disk = m.F("%s · %s (se borra entero)", d.Path, d.Size)
 	case config.ModeDual:
 		d := m.sys.Disks[m.dualDisk]
-		disk = "Junto a Windows: " + d.Path + " · espacio libre (Windows no se toca)"
+		disk = m.F("Junto a Windows: %s · espacio libre (Windows no se toca)", d.Path)
 	case config.ModeManual:
 		var used []string
 		fss := map[string]bool{}
@@ -37,18 +37,18 @@ func (m Model) viewConfirm(w int) string {
 			if p.Mount != "" {
 				name := strings.TrimPrefix(p.Path, "/dev/")
 				if p.New {
-					name = "nueva en " + strings.TrimPrefix(p.Disk, "/dev/")
+					name = m.F("nueva en %s", strings.TrimPrefix(p.Disk, "/dev/"))
 				}
 				used = append(used, name+" → "+p.Mount)
 				fss[p.FS] = true
 			}
 		}
-		disk = "Manual: " + strings.Join(used, ", ")
+		disk = m.F("Manual: %s", strings.Join(used, ", "))
 		var list []string
 		for f := range fss {
 			list = append(list, f)
 		}
-		fs = "por partición: " + strings.Join(list, ", ")
+		fs = m.F("por partición: %s", strings.Join(list, ", "))
 	}
 	extras := 0
 	for _, p := range m.pkgs {
@@ -56,23 +56,23 @@ func (m Model) viewConfirm(w int) string {
 			extras++
 		}
 	}
-	pk := fmt.Sprintf("%d elegidos", extras)
+	pk := m.F("%d elegidos", extras)
 	if m.craftOn() {
 		pk += " + Craft Apps (AUR)"
 	}
 	rows := [][2]string{
-		{"Idioma", label(m.lists[sLang]) + " (" + c.Locale + ")"},
-		{"Teclado", label(m.lists[sKeymap]) + " (" + c.Keymap + ")"},
-		{"Zona horaria", c.Timezone},
-		{"Disco", disk},
-		{"Sistema de archivos", fs},
-		{"Gestor de arranque", label(m.lists[sBoot])},
-		{"Kernel", c.Kernel},
-		{"Drivers de video", label(m.lists[sGPU])},
-		{"Entorno", label(m.lists[sWM]) + " (Wayland)"},
-		{"Shell del escritorio", shellLabel(c.DesktopShell)},
-		{"Usuario", c.User + " @ " + c.Hostname},
-		{"Paquetes extra", pk},
+		{m.T("Idioma"), label(m.lists[sLang]) + " (" + c.Locale + ")"},
+		{m.T("Teclado"), label(m.lists[sKeymap]) + " (" + c.Keymap + ")"},
+		{m.T("Zona horaria"), c.Timezone},
+		{m.T("Disco"), disk},
+		{m.T("Sistema de archivos"), fs},
+		{m.T("Gestor de arranque"), label(m.lists[sBoot])},
+		{m.T("Kernel"), c.Kernel},
+		{m.T("Drivers de video"), label(m.lists[sGPU])},
+		{m.T("Entorno"), label(m.lists[sWM]) + " (Wayland)"},
+		{m.T("Shell del escritorio"), m.T(shellLabel(c.DesktopShell))},
+		{m.T("Usuario"), c.User + " @ " + c.Hostname},
+		{m.T("Paquetes extra"), pk},
 	}
 	var b strings.Builder
 	sep := lipgloss.NewStyle().Foreground(lipgloss.Color("#1d222d")).Render(strings.Repeat("─", w))
@@ -86,7 +86,7 @@ func (m Model) viewConfirm(w int) string {
 		Padding(0, 1).Width(w - 2)
 	b.WriteString("\n" + box.Render(sWarn.Bold(true).Render("! ")+sWarn.Render(m.warnText())))
 	if m.opts.DryRun {
-		b.WriteString("\n" + sViolet.Render("i Modo de prueba: al instalar solo se muestran los comandos."))
+		b.WriteString("\n" + sViolet.Render(m.T("i Modo de prueba: al instalar solo se muestran los comandos.")))
 	}
 	return b.String()
 }
@@ -94,8 +94,8 @@ func (m Model) viewConfirm(w int) string {
 func (m Model) warnText() string {
 	switch m.mode {
 	case config.ModeDual:
-		return "Solo se usa el espacio libre de " + m.sys.Disks[m.dualDisk].Path +
-			": las particiones de Windows no se tocan. Igual, hacé una copia de seguridad antes."
+		return m.F("Solo se usa el espacio libre de %s: las particiones de Windows no se tocan. Igual, hacé una copia de seguridad antes.",
+			m.sys.Disks[m.dualDisk].Path)
 	case config.ModeManual:
 		var names, dels []string
 		for _, p := range m.manual {
@@ -105,22 +105,22 @@ func (m Model) warnText() string {
 			if p.Format {
 				n := strings.TrimPrefix(p.Path, "/dev/")
 				if p.New {
-					n = "nueva (" + p.Mount + ")"
+					n = m.F("nueva (%s)", p.Mount)
 				}
 				names = append(names, n)
 			}
 		}
 		text := ""
 		if len(dels) > 0 {
-			text = "Se van a BORRAR: " + strings.Join(dels, ", ") + ". "
+			text = m.F("Se van a BORRAR: %s. ", strings.Join(dels, ", "))
 		}
 		if len(names) == 0 {
-			return text + "No se formatea ninguna partición."
+			return text + m.T("No se formatea ninguna partición.")
 		}
-		return text + "Se van a FORMATEAR: " + strings.Join(names, ", ") + ". Lo que tengan adentro se borra."
+		return text + m.F("Se van a FORMATEAR: %s. Lo que tengan adentro se borra.", strings.Join(names, ", "))
 	default:
 		d := m.sys.Disks[m.autoDisk]
-		return "Se van a BORRAR todos los datos de " + d.Path + " (" + d.Size + "). Esto no se puede deshacer."
+		return m.F("Se van a BORRAR todos los datos de %s (%s). Esto no se puede deshacer.", d.Path, d.Size)
 	}
 }
 
@@ -147,9 +147,9 @@ func (m Model) startInstall() (tea.Model, tea.Cmd) {
 
 	raw := make(chan runner.Event)
 	m.events = make(chan runner.Event, 64)
-	dry := m.opts.DryRun
+	dry, l := m.opts.DryRun, m.lang
 	go func() {
-		runner.Run(context.Background(), steps, dry, logw, raw)
+		runner.Run(context.Background(), steps, dry, logw, raw, l)
 		close(raw)
 	}()
 	go func() {
@@ -201,9 +201,9 @@ func (m Model) viewInstall(w, h int) string {
 	title := sBright.Render(m.curTitle)
 	switch {
 	case m.done && m.err != nil:
-		title = sWarn.Bold(true).Render("✗ Falló el paso: " + m.curTitle)
+		title = sWarn.Bold(true).Render(m.F("✗ Falló el paso: %s", m.curTitle))
 	case m.done:
-		title = sOK.Bold(true).Render("✓ Instalación terminada") + sDim.Render(" · tardó "+m.elapsed.Round(time.Second).String())
+		title = sOK.Bold(true).Render(m.T("✓ Instalación terminada")) + sDim.Render(m.F(" · tardó %s", m.elapsed.Round(time.Second).String()))
 	default:
 		title = m.spin.View() + " " + title
 	}
@@ -212,9 +212,9 @@ func (m Model) viewInstall(w, h int) string {
 	b = append(b, progressBar(w, pct))
 	elapsed := ""
 	if !m.started.IsZero() && !m.done {
-		elapsed = fmt.Sprintf(" · lleva %d min", int(time.Since(m.started).Minutes()))
+		elapsed = m.F(" · lleva %d min", int(time.Since(m.started).Minutes()))
 	}
-	b = append(b, sDim.Render(fmt.Sprintf("paso %d de %d", m.curStep, m.total)+elapsed), "")
+	b = append(b, sDim.Render(m.F("paso %d de %d", m.curStep, m.total)+elapsed), "")
 
 	switch {
 	case m.done && m.err != nil:
@@ -224,12 +224,12 @@ func (m Model) viewInstall(w, h int) string {
 			b = append(b, sWarn.Width(w).Render("! "+warn))
 		}
 		if len(m.warnings) > 0 {
-			b = append(b, sDim.Render("Esos extras los podés instalar después con paru. El detalle está en el log."))
+			b = append(b, sDim.Render(m.T("Esos extras los podés instalar después con paru. El detalle está en el log.")))
 		}
 		if m.opts.DryRun {
-			b = append(b, sText.Render("Era el modo de prueba: no se tocó nada. Los comandos están en el log."))
+			b = append(b, sText.Render(m.T("Era el modo de prueba: no se tocó nada. Los comandos están en el log.")))
 		} else {
-			b = append(b, sText.Render("Sacá el USB y reiniciá con: ")+sBright.Render("reboot"))
+			b = append(b, sText.Render(m.T("Sacá el USB y reiniciá con: "))+sBright.Render("reboot"))
 		}
 		b = append(b, "")
 	}
@@ -269,7 +269,7 @@ func (m Model) viewInstall(w, h int) string {
 		logLines = append(logLines, sDim.Render(l))
 	}
 	if len(logLines) == 0 {
-		logLines = []string{sFaint.Render("esperando salida…")}
+		logLines = []string{sFaint.Render(m.T("esperando salida…"))}
 	}
 	logBox := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(cLine).Padding(0, 1).
 		Width(logW - 2).Render(strings.Join(logLines, "\n"))

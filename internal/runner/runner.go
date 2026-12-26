@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/plan"
 )
 
@@ -32,8 +33,8 @@ func dur(d time.Duration) string { return d.Round(time.Second).String() }
 
 // Run ejecuta los pasos en orden y se detiene en el primer error.
 // Con dryRun solo escribe los comandos en el log. Si events no es nil,
-// manda eventos y uno final con Done=true.
-func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, events chan<- Event) error {
+// manda eventos y uno final con Done=true. l es el idioma del log y los avisos.
+func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, events chan<- Event, l lang.Lang) error {
 	send := func(e Event) {
 		if events != nil {
 			events <- e
@@ -49,18 +50,18 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 	}
 	var times []timing
 	summary := func() {
-		fmt.Fprintln(log, "\n== Tiempos")
+		fmt.Fprintln(log, "\n== "+l.T("Tiempos"))
 		for _, t := range times {
 			fmt.Fprintf(log, "%9s  %s\n", dur(t.d), t.title)
 		}
-		fmt.Fprintf(log, "%9s  total\n", dur(time.Since(start)))
+		fmt.Fprintf(log, "%9s  %s\n", dur(time.Since(start)), l.T("total"))
 	}
 	for i, st := range steps {
 		stepStart := time.Now()
 		fmt.Fprintf(log, "\n== [%d/%d] %s\n", i+1, total, st.Title)
 		send(Event{Step: i + 1, Total: total, Title: st.Title})
 		for _, a := range st.Actions {
-			line := a.String()
+			line := a.Text(l)
 			fmt.Fprintln(log, "$ "+line)
 			send(Event{Step: i + 1, Total: total, Title: st.Title, Line: "$ " + line})
 			if dryRun {
@@ -70,9 +71,9 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 				send(Event{Step: i + 1, Total: total, Title: st.Title, Line: l})
 			}); err != nil {
 				if a.Optional {
-					w := "no se pudo: " + line
+					w := l.T("no se pudo: ") + line
 					warnings = append(warnings, w)
-					fmt.Fprintln(log, "AVISO: "+w+": "+err.Error())
+					fmt.Fprintln(log, l.T("AVISO: ")+w+": "+err.Error())
 					send(Event{Step: i + 1, Total: total, Title: st.Title, Line: "! " + w})
 					continue
 				}
@@ -86,7 +87,7 @@ func Run(ctx context.Context, steps []plan.Step, dryRun bool, log io.Writer, eve
 		}
 		d := time.Since(stepStart)
 		times = append(times, timing{st.Title, d})
-		fmt.Fprintf(log, "-- listo en %s\n", dur(d))
+		fmt.Fprintln(log, "-- "+l.F("listo en %s", dur(d)))
 	}
 	summary()
 	send(Event{Step: total, Total: total, Done: true, Warnings: warnings, Elapsed: time.Since(start)})

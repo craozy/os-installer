@@ -23,7 +23,7 @@ Necesitás una máquina con **UEFI** (no funciona con BIOS/Legacy).
 
 Son 13 pasos, en este orden:
 
-1. **Bienvenida**
+1. **Bienvenida**: arriba elegís el idioma del instalador, **English** o **Español**, con ←/→. Arranca en inglés.
 2. **Idioma**
 3. **Teclado**
 4. **Zona horaria**
@@ -59,7 +59,13 @@ os-installer --demo     # usa hardware de ejemplo, no ejecuta nada
 os-installer --dry-run  # usa tu hardware real, muestra los comandos sin ejecutarlos
 ```
 
-El log se guarda en `/tmp/os-installer.log`. Lo podés cambiar con `--log`:
+El idioma también se puede elegir al arrancar, con `--lang es` o `--lang en`:
+
+```bash
+os-installer --demo --lang es
+```
+
+El log se guarda en `/tmp/os-installer.log`, en el idioma del instalador. Lo podés cambiar con `--log`:
 
 ```bash
 os-installer --dry-run --log ./mi-log.txt
@@ -94,3 +100,10 @@ El `install.sh` siempre baja la última.
 | `internal/plan`      | Convierte tus elecciones en comandos.                       |
 | `internal/runner`    | Ejecuta los comandos y guarda el log.                       |
 | `internal/ui`        | Las pantallas, hechas con Bubble Tea.                       |
+| `internal/lang`      | Las traducciones al inglés (ver abajo).                     |
+
+### Traducciones
+
+Los textos se escriben en español en el código y pasan por `T("…")` (o `F("…", args)`
+si llevan datos). Su versión en inglés va en `internal/lang/en.go`. Si agregás un texto
+y te olvidás de traducirlo, `go test ./...` falla y te dice cuál es.

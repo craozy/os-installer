@@ -38,11 +38,11 @@ func initialManual(sys sysinfo.Info) []config.Partition {
 func (m Model) diskDesc() string {
 	switch m.mode {
 	case config.ModeDual:
-		return "Instala CachyOS en el espacio libre del disco de Windows. Al prender la PC elegís cuál usar."
+		return m.T("Instala CachyOS en el espacio libre del disco de Windows. Al prender la PC elegís cuál usar.")
 	case config.ModeManual:
-		return "Asigná dónde se monta cada partición y con qué formato."
+		return m.T("Asigná dónde se monta cada partición y con qué formato.")
 	default:
-		return "Se usa el disco entero. Lo que tenga adentro se borra."
+		return m.T("Se usa el disco entero. Lo que tenga adentro se borra.")
 	}
 }
 
@@ -70,20 +70,20 @@ func (m Model) windowsSurvives() bool {
 
 func (m Model) diskError() string {
 	if len(m.sys.Disks) == 0 {
-		return "No se encontró ningún disco."
+		return m.T("No se encontró ningún disco.")
 	}
 	switch m.mode {
 	case config.ModeDual:
 		d := m.sys.Disks[m.dualDisk]
 		if !d.HasWindows {
-			return "Ningún disco tiene Windows: usá Automático o Manual."
+			return m.T("Ningún disco tiene Windows: usá Automático o Manual.")
 		}
 		if d.FreeBytes < minDualFree {
-			return fmt.Sprintf("Hay %s libres y hacen falta al menos 20 GB. Achicá Windows desde \"Administración de discos\".",
+			return m.F("Hay %s libres y hacen falta al menos 20 GB. Achicá Windows desde \"Administración de discos\".",
 				sysinfo.HumanSize(d.FreeBytes))
 		}
 	case config.ModeManual:
-		if errs := config.ManualErrors(m.manual); len(errs) > 0 {
+		if errs := config.ManualErrors(m.manual, m.lang); len(errs) > 0 {
 			return errs[0]
 		}
 	}
@@ -207,12 +207,12 @@ func (m Model) sizeKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			m.msg = "Escribí un número de GB, por ejemplo 50 (vacío = todo el resto)."
+			m.msg = m.T("Escribí un número de GB, por ejemplo 50 (vacío = todo el resto).")
 			return m, nil
 		}
 		avail := m.restBytes(p.Disk) + int64(p.SizeGB)<<30
 		if int64(n)<<30 > avail {
-			m.msg = fmt.Sprintf("En %s quedan %s libres.", p.Disk, sysinfo.HumanSize(avail))
+			m.msg = m.F("En %s quedan %s libres.", p.Disk, sysinfo.HumanSize(avail))
 			return m, nil
 		}
 		p.SizeGB, p.Size = n, sizeLabel(n)
@@ -253,7 +253,7 @@ func (m Model) manualKey(key string) Model {
 		return m
 	case "n":
 		if m.freeBytes(r.disk) < 1<<30 {
-			m.msg = "No queda espacio libre en " + r.disk + "."
+			m.msg = m.F("No queda espacio libre en %s.", r.disk)
 			return m
 		}
 		// La nueva va al final de las particiones de ese disco.
@@ -274,13 +274,13 @@ func (m Model) manualKey(key string) Model {
 	}
 	if r.part < 0 {
 		if strings.Contains("fmxsd ", key) {
-			m.msg = "Esta fila es el espacio libre: tocá n para crear una partición acá."
+			m.msg = m.T("Esta fila es el espacio libre: tocá n para crear una partición acá.")
 		}
 		return m
 	}
 	p := &m.manual[r.part]
 	if p.Delete && key != "d" && strings.Contains("fmxs ", key) {
-		m.msg = "Esta partición se va a borrar: tocá d para conservarla."
+		m.msg = m.T("Esta partición se va a borrar: tocá d para conservarla.")
 		return m
 	}
 	switch key {
@@ -293,7 +293,7 @@ func (m Model) manualKey(key string) Model {
 		}
 	case "x", " ":
 		if p.New {
-			m.msg = "Una partición nueva siempre se formatea."
+			m.msg = m.T("Una partición nueva siempre se formatea.")
 		} else {
 			p.Format = !p.Format
 		}
@@ -307,14 +307,14 @@ func (m Model) manualKey(key string) Model {
 			m.sizeInput.CursorEnd()
 			m.sizeInput.Focus()
 		} else {
-			m.msg = "Solo se puede cambiar el tamaño de las particiones nuevas."
+			m.msg = m.T("Solo se puede cambiar el tamaño de las particiones nuevas.")
 		}
 	case "d":
 		switch {
 		case p.New:
 			m.manual = append(m.manual[:r.part], m.manual[r.part+1:]...)
 		case p.Windows:
-			m.msg = "Las particiones de Windows no se borran desde el instalador."
+			m.msg = m.T("Las particiones de Windows no se borran desde el instalador.")
 		default:
 			p.Delete = !p.Delete
 			if p.Delete {
@@ -363,12 +363,12 @@ func (m Model) viewDisk(w, h int) string {
 	var pills []string
 	for i, name := range modeNames {
 		if config.DiskMode(i) == m.mode {
-			pills = append(pills, sBadge.Render(name))
+			pills = append(pills, sBadge.Render(m.T(name)))
 		} else {
-			pills = append(pills, sChip.Render(name))
+			pills = append(pills, sChip.Render(m.T(name)))
 		}
 	}
-	b.WriteString(strings.Join(pills, " ") + "  " + sDim.Render(modeDetails[m.mode]+" · tab cambia de modo") + "\n\n")
+	b.WriteString(strings.Join(pills, " ") + "  " + sDim.Render(m.T(modeDetails[m.mode])+m.T(" · tab cambia de modo")) + "\n\n")
 
 	switch m.mode {
 	case config.ModeManual:
@@ -381,14 +381,14 @@ func (m Model) viewDisk(w, h int) string {
 	return b.String()
 }
 
-func diskTag(d sysinfo.Disk) (string, bool) {
+func (m Model) diskTag(d sysinfo.Disk) (string, bool) {
 	switch {
 	case d.HasWindows:
-		return "tiene Windows", true
+		return m.T("tiene Windows"), true
 	case len(d.Parts) > 0:
-		return "tiene datos", true
+		return m.T("tiene datos"), true
 	default:
-		return "vacío", false
+		return m.T("vacío"), false
 	}
 }
 
@@ -401,25 +401,25 @@ func (m Model) fsRow(w int) string {
 			row = append(row, sDim.Render("( ) "+it.Label))
 		}
 	}
-	return sDim.Render("Formato de / (←/→):  ") + strings.Join(row, "  ") + "\n" +
-		sDim.Width(w).Render(m.fs.items[m.fs.sel].Label+": "+m.fs.items[m.fs.sel].Detail)
+	return sDim.Render(m.T("Formato de / (←/→):  ")) + strings.Join(row, "  ") + "\n" +
+		sDim.Width(w).Render(m.fs.items[m.fs.sel].Label+": "+m.T(m.fs.items[m.fs.sel].Detail))
 }
 
 func (m Model) viewAuto(w int) string {
 	var rows []string
 	for i, d := range m.sys.Disks {
-		t, warn := diskTag(d)
+		t, warn := m.diskTag(d)
 		rows = append(rows, optionBlock(w, i == m.autoDisk, d.Path, t, warn, sDim.Render(fmt.Sprintf("%s · %s · %s", d.Model, d.Size, d.Kind()))))
 	}
 	rows = append(rows, "", m.fsRow(w))
 	if len(m.sys.Disks) > 0 {
 		d := m.sys.Disks[m.autoDisk]
 		root := sysinfo.HumanSize(d.SizeBytes - 1<<30)
-		rows = append(rows, "", sDim.Render("Así va a quedar "+d.Path+":"),
+		rows = append(rows, "", sDim.Render(m.F("Así va a quedar %s:", d.Path)),
 			lipgloss.NewStyle().Background(lipgloss.Color("#2a2340")).Foreground(lipgloss.Color("#d4c9ff")).Render(" EFI · 1 GB · fat32 ")+
 				lipgloss.NewStyle().Background(cAccent).Foreground(cDark).Bold(true).Width(max(w-22, 20)).
-					Render(" / (raíz) · "+root+" · "+m.fs.value()),
-			sDim.Render("swap: zram (usa la RAM, no ocupa una partición)"))
+					Render(m.F(" / (raíz) · %s · %s", root, m.fs.value())),
+			sDim.Render(m.T("swap: zram (usa la RAM, no ocupa una partición)")))
 	}
 	return strings.Join(rows, "\n")
 }
@@ -427,8 +427,8 @@ func (m Model) viewAuto(w int) string {
 func (m Model) viewDual(w int) string {
 	var rows []string
 	for i, d := range m.sys.Disks {
-		t, warn := diskTag(d)
-		label := fmt.Sprintf("%s · %s · %s libres", d.Path, d.Size, sysinfo.HumanSize(d.FreeBytes))
+		t, warn := m.diskTag(d)
+		label := m.F("%s · %s · %s libres", d.Path, d.Size, sysinfo.HumanSize(d.FreeBytes))
 		rows = append(rows, optionBlock(w, i == m.dualDisk, label, t, warn && !d.HasWindows))
 	}
 	if len(m.sys.Disks) > 0 {
@@ -439,14 +439,14 @@ func (m Model) viewDual(w int) string {
 			if p.Label != "" {
 				label += " · " + p.Label
 			}
-			rows = append(rows, sDim.Render(fmt.Sprintf("  %-16s %-8s %s", strings.TrimPrefix(p.Path, "/dev/"), p.Size, label))+"  "+sViolet.Render("no se toca"))
+			rows = append(rows, sDim.Render(fmt.Sprintf("  %-16s %-8s %s", strings.TrimPrefix(p.Path, "/dev/"), p.Size, label))+"  "+sViolet.Render(m.T("no se toca")))
 		}
 		free := d.FreeBytes - 1<<30
-		rows = append(rows, sAccent.Render(fmt.Sprintf("  %-16s %-8s %s", "espacio libre", sysinfo.HumanSize(d.FreeBytes), "→ CachyOS")),
-			sText.Render(fmt.Sprintf("Se crea en el espacio libre: EFI 1 GB + / (raíz) %s · %s", sysinfo.HumanSize(max(free, 0)), m.fs.value())),
-			sViolet.Render("i ¿No hay espacio libre? Achicá Windows antes desde \"Administración de discos\"."),
-			sWarn.Render("! Si Windows usa BitLocker, tené a mano la clave de recuperación."),
-			sViolet.Render("i Desactivá el \"Inicio rápido\" de Windows para no dañar sus archivos."),
+		rows = append(rows, sAccent.Render(fmt.Sprintf("  %-16s %-8s %s", m.T("espacio libre"), sysinfo.HumanSize(d.FreeBytes), "→ CachyOS")),
+			sText.Render(m.F("Se crea en el espacio libre: EFI 1 GB + / (raíz) %s · %s", sysinfo.HumanSize(max(free, 0)), m.fs.value())),
+			sViolet.Render(m.T("i ¿No hay espacio libre? Achicá Windows antes desde \"Administración de discos\".")),
+			sWarn.Render(m.T("! Si Windows usa BitLocker, tené a mano la clave de recuperación.")),
+			sViolet.Render(m.T("i Desactivá el \"Inicio rápido\" de Windows para no dañar sus archivos.")),
 			m.fsRow(w))
 	}
 	return strings.Join(rows, "\n")
@@ -458,7 +458,7 @@ func (m Model) viewManual(w, h int) string {
 	var lines []string
 	cur, curTitle := 0, 0
 	add := func(s string, _ int) { lines = append(lines, s) }
-	header := sDim.Render(fmt.Sprintf("  %-16s %-13s %-7s %-7s %s", "PARTICIÓN", "TAMAÑO", "FORMATO", "MONTAR", "FORMATEAR"))
+	header := sDim.Render(fmt.Sprintf("  %-16s %-13s %-7s %-7s %s", m.T("PARTICIÓN"), m.T("TAMAÑO"), m.T("FORMATO"), m.T("MONTAR"), m.T("FORMATEAR")))
 	lastDisk := ""
 	t := 0
 	for i, r := range m.manualRows() {
@@ -480,10 +480,10 @@ func (m Model) viewManual(w, h int) string {
 		}
 		if r.part < 0 {
 			free := m.freeBytes(r.disk)
-			line := fmt.Sprintf("%-16s %-13s", "espacio libre", sysinfo.HumanSize(free))
-			hint := "← n crea una partición"
+			line := fmt.Sprintf("%-16s %-13s", m.T("espacio libre"), sysinfo.HumanSize(free))
+			hint := m.T("← n crea una partición")
 			if free < 1<<30 {
-				hint = "(sin espacio libre)"
+				hint = m.T("(sin espacio libre)")
 			}
 			if selected {
 				add(sSel.Width(w).Render(sAccent.Render("› ")+sBright.Render(line)+" "+sDim.Render(hint)), t)
@@ -496,9 +496,9 @@ func (m Model) viewManual(w, h int) string {
 		name := strings.TrimPrefix(p.Path, "/dev/")
 		size := p.Size
 		if p.New {
-			name = "(nueva)"
+			name = m.T("(nueva)")
 			if p.SizeGB == 0 {
-				size = sysinfo.HumanSize(m.restBytes(r.disk)) + " resto"
+				size = sysinfo.HumanSize(m.restBytes(r.disk)) + m.T(" resto")
 			}
 		}
 		mount := p.Mount
@@ -514,7 +514,7 @@ func (m Model) viewManual(w, h int) string {
 		}
 		fs := p.FS
 		if p.Delete {
-			fs, mount, fmtTxt = "—", "—", "se borra"
+			fs, mount, fmtTxt = "—", "—", m.T("se borra")
 		}
 		if m.sizeEdit && r.part == m.sizePart {
 			size = m.sizeInput.View() + " GB"
@@ -537,32 +537,32 @@ func (m Model) viewManual(w, h int) string {
 		add(line, t)
 	}
 
-	errs := config.ManualErrors(m.manual)
+	errs := config.ManualErrors(m.manual, m.lang)
 	var checks []string
 	for _, e := range errs {
 		checks = append(checks, sWarn.Render("✗ "+e))
 	}
 	if len(errs) == 0 {
-		checks = append(checks, sOK.Render("✓ / y /boot asignados"))
+		checks = append(checks, sOK.Render(m.T("✓ / y /boot asignados")))
 	}
 	if m.windowsSurvives() {
-		checks = append(checks, sViolet.Render("i Windows detectado: se agrega al menú de arranque"))
+		checks = append(checks, sViolet.Render(m.T("i Windows detectado: se agrega al menú de arranque")))
 	}
 	// Las verificaciones quedan siempre a la vista; la tabla usa el resto.
 	room := h - len(checks) - 1
-	table := strings.Join(windowLines(lines, cur, curTitle, room, w), "\n")
+	table := strings.Join(windowLines(lines, cur, curTitle, room, w, m.T("más")), "\n")
 	return table + "\n\n" + strings.Join(checks, "\n")
 }
 
 // windowLines recorta la tabla a room líneas, con el cursor a la vista. Si el
 // título del disco del cursor quedó arriba, se repite al principio, y avisa
 // cuántas líneas quedan arriba y abajo.
-func windowLines(lines []string, cur, curTitle, room, w int) []string {
+func windowLines(lines []string, cur, curTitle, room, w int, moreWord string) []string {
 	if len(lines) <= room || room <= 0 {
 		return lines
 	}
 	more := func(n int, arrow string) string {
-		return sDim.Width(w).Render(fmt.Sprintf("  %s %d más", arrow, n))
+		return sDim.Width(w).Render(fmt.Sprintf("  %s %d %s", arrow, n, moreWord))
 	}
 	// Primero: que la ventana empiece en el título del disco del cursor.
 	from := curTitle

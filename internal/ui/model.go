@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/plan"
 	"github.com/craozy/os-installer/internal/runner"
 	"github.com/craozy/os-installer/internal/sysinfo"
@@ -23,6 +24,7 @@ type Options struct {
 	LogPath string
 	Version string
 	Log     io.Writer // si es nil se abre LogPath
+	Lang    string    // idioma de la interfaz: "en" (por defecto) o "es"
 }
 
 // choice es una lista de una sola opción, con filtro opcional.
@@ -84,6 +86,7 @@ func preselect(items []item, value string) *choice {
 type Model struct {
 	sys  sysinfo.Info
 	opts Options
+	lang lang.Lang // idioma de la interfaz; se cambia en la Bienvenida
 
 	step          stepID
 	width, height int
@@ -163,15 +166,15 @@ func New(sys sysinfo.Info, opts Options) Model {
 	}
 	m.manual = initialManual(sys)
 	m.sizeInput = textinput.New()
-	m.sizeInput.Prompt, m.sizeInput.Placeholder, m.sizeInput.Width, m.sizeInput.CharLimit = "", "resto", 5, 5
+	m.sizeInput.Prompt, m.sizeInput.Width, m.sizeInput.CharLimit = "", 5, 5
 
 	fields := []struct {
 		ph, val string
 		pass    bool
 	}{
 		{defaultHostname, defaultHostname, false},
-		{"Tu nombre", "", false},
-		{"ej: juan", "", false},
+		{"", "", false}, // los textos de ayuda los pone setLang
+		{"", "", false},
 		{"••••••••", "", true},
 		{"••••••••", "", true},
 	}
@@ -190,8 +193,30 @@ func New(sys sysinfo.Info, opts Options) Model {
 		m.inputs = append(m.inputs, ti)
 	}
 	m.inputs[userFields[0]].Focus()
+	m.setLang(lang.EN)
+	if opts.Lang != "" {
+		m.setLang(lang.Of(opts.Lang))
+	}
 	return m
 }
+
+// setLang cambia el idioma de la interfaz y marca el idioma del sistema que le
+// corresponde (el teclado no se toca: depende del teclado físico).
+func (m *Model) setLang(l lang.Lang) {
+	m.lang = l
+	locale := defaultLocale
+	if l == lang.ES {
+		locale = "es_AR.UTF-8"
+	}
+	m.lists[sLang] = preselect(langItems, locale)
+	m.sizeInput.Placeholder = m.T("resto")
+	m.inputs[1].Placeholder = m.T("Tu nombre")
+	m.inputs[2].Placeholder = m.T("ej: juan")
+}
+
+// T traduce un texto de la interfaz; F, un formato.
+func (m Model) T(s string) string           { return m.lang.T(s) }
+func (m Model) F(f string, a ...any) string { return m.lang.F(f, a...) }
 
 // Init arranca el spinner.
 func (m Model) Init() tea.Cmd { return m.spin.Tick }
@@ -199,6 +224,7 @@ func (m Model) Init() tea.Cmd { return m.spin.Tick }
 // Config arma el pedido a partir de lo elegido en pantalla.
 func (m Model) Config() config.Config {
 	c := config.Config{
+		Lang:             string(m.lang),
 		Locale:           m.lists[sLang].value(),
 		Keymap:           m.lists[sKeymap].value(),
 		Timezone:         m.lists[sTZ].value(),
@@ -261,7 +287,7 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
 	if key == "ctrl+c" {
 		if m.step == sInstall && !m.done && !m.opts.DryRun {
-			m.msg = "La instalación está en curso: esperá a que termine."
+			m.msg = m.T("La instalación está en curso: esperá a que termine.")
 			return m, nil
 		}
 		return m, tea.Quit
@@ -299,6 +325,19 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.step == sUser {
 		return m.userKey(k)
+	}
+
+	// En la Bienvenida, ←/→ (o tab) cambia el idioma del instalador.
+	if m.step == sWelcome {
+		switch key {
+		case "left", "right", "h", "l", "tab", "shift+tab":
+			if m.lang == lang.EN {
+				m.setLang(lang.ES)
+			} else {
+				m.setLang(lang.EN)
+			}
+			return m, nil
+		}
 	}
 
 	switch key {
@@ -460,15 +499,15 @@ func (m Model) userError() string {
 	c := m.Config()
 	switch {
 	case c.Hostname == "":
-		return "Falta el nombre del equipo."
+		return m.T("Falta el nombre del equipo.")
 	case c.User == "":
-		return "Falta el usuario."
+		return m.T("Falta el usuario.")
 	case !isValidUser(c.User):
-		return "El usuario va en minúsculas, sin espacios ni tildes."
+		return m.T("El usuario va en minúsculas, sin espacios ni tildes.")
 	case c.Password == "":
-		return "Falta la contraseña."
+		return m.T("Falta la contraseña.")
 	case c.Password != m.inputs[4].Value():
-		return "Las contraseñas no coinciden."
+		return m.T("Las contraseñas no coinciden.")
 	}
 	return ""
 }
@@ -587,7 +626,7 @@ func (m Model) pkgKey(key string) Model {
 		m.pkgs = append([]pkgItem(nil), m.pkgs...)
 		i := order[m.pkgCur]
 		if m.pkgs[i].ID == engramID && !m.pkgs[i].On && !m.anyAgent() {
-			m.msg = "Engram necesita al menos un agente de IA: marcá Claude Code, OpenCode o Codex."
+			m.msg = m.T("Engram necesita al menos un agente de IA: marcá Claude Code, OpenCode o Codex.")
 			return m
 		}
 		m.msg = ""

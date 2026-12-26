@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/plan"
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
@@ -129,7 +130,7 @@ func TestWalkManualDeleteAndTypedSize(t *testing.T) {
 	m = press(t, m, down, key("n"), key("s"), key("50"), enter)   // / de 50 GB
 	m = press(t, m, down, key("n"), key("m"), key("m"), key("m")) // /home con el resto
 	c := m.Config()
-	if err := config.ManualErrors(c.Parts); len(err) > 0 {
+	if err := config.ManualErrors(c.Parts, lang.ES); len(err) > 0 {
 		t.Fatalf("el particionado debería ser válido: %v", err)
 	}
 	text := plan.Text(plan.Build(c, m.sys))
@@ -154,7 +155,7 @@ func TestDefaultPackages(t *testing.T) {
 }
 
 func TestWalkDesktopShell(t *testing.T) {
-	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m := New(sysinfo.Demo(), Options{DryRun: true, Lang: "es"})
 	m = walkTo(t, m, sShell)
 	m = press(t, m, tea.KeyMsg{Type: tea.KeyDown}) // DankMaterialShell
 	m = walkTo(t, m, sUser)
@@ -207,7 +208,7 @@ func TestEngramNeedsAnAgent(t *testing.T) {
 }
 
 func TestManualScrollsInSmallTerminal(t *testing.T) {
-	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m := New(sysinfo.Demo(), Options{DryRun: true, Lang: "es"})
 	m.width, m.height = 100, 24
 	m = walkTo(t, m, sDisk)
 	m = press(t, m, tab, tab) // Manual
@@ -224,5 +225,74 @@ func TestManualScrollsInSmallTerminal(t *testing.T) {
 	}
 	if cursor == "" || !strings.Contains(view, "↑") || !strings.Contains(view, "/dev/sda") {
 		t.Errorf("con la terminal chica, la última fila y su disco se tienen que ver:\n%s", view)
+	}
+}
+
+// TestDataTranslated controla los textos de las tablas, que se traducen al
+// dibujarlos (los T("…") del código los controla el test de lang).
+func TestDataTranslated(t *testing.T) {
+	var texts []string
+	for _, s := range steps {
+		texts = append(texts, s.Label, s.Title, s.Desc)
+	}
+	for _, list := range [][]item{bootItems, kernelItems, gpuItems, wmItems, shellItems, fsItems} {
+		for _, it := range list {
+			texts = append(texts, it.Detail, it.Tag)
+		}
+	}
+	for _, list := range [][]item{keymapItems, gpuItems, shellItems} {
+		for _, it := range list {
+			texts = append(texts, it.Label)
+		}
+	}
+	for _, p := range pkgDefaults {
+		texts = append(texts, p.Sub)
+	}
+	texts = append(texts, pkgCats...)
+	texts = append(texts, userLabels...)
+	texts = append(texts, modeNames...)
+	texts = append(texts, modeDetails...)
+	for _, s := range catShort {
+		texts = append(texts, s)
+	}
+	for _, s := range texts {
+		if s != "" && !lang.Known(s) {
+			t.Errorf("falta la traducción de %q", s)
+		}
+	}
+}
+
+func TestLanguageSwitch(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	if !strings.Contains(m.View(), "Let's install CachyOS") || m.Config().Locale != "en_US.UTF-8" {
+		t.Fatal("el instalador tiene que arrancar en inglés, con English (US) marcado")
+	}
+	m = press(t, m, tea.KeyMsg{Type: tea.KeyRight}) // Español
+	if !strings.Contains(m.View(), "Instalemos CachyOS") || m.Config().Locale != "es_AR.UTF-8" || m.Config().Lang != "es" {
+		t.Fatal("con → tiene que pasar a español, con Español (Argentina) marcado")
+	}
+	if m.Config().Keymap != "us" {
+		t.Error("cambiar el idioma no tiene que tocar el teclado")
+	}
+	// En español, el plan (lo que se ve mientras instala) también va en español.
+	m = walkTo(t, m, sUser)
+	m = fillUser(t, m)
+	m = walkTo(t, m, sConfirm)
+	if !strings.Contains(m.View(), "Revisá antes de instalar") {
+		t.Error("Confirmar tendría que estar en español")
+	}
+	if text := plan.Text(plan.Build(m.Config(), m.sys)); !strings.Contains(text, "# Preparando los discos") {
+		t.Error("los pasos de la instalación tendrían que estar en español")
+	}
+	// Y en inglés.
+	en := New(sysinfo.Demo(), Options{DryRun: true, Lang: "en"})
+	en = walkTo(t, en, sUser)
+	en = fillUser(t, en)
+	en = walkTo(t, en, sConfirm)
+	if !strings.Contains(en.View(), "Review before installing") {
+		t.Error("Confirm tendría que estar en inglés")
+	}
+	if text := plan.Text(plan.Build(en.Config(), en.sys)); !strings.Contains(text, "# Preparing the disks") {
+		t.Error("los pasos de la instalación tendrían que estar en inglés")
 	}
 }

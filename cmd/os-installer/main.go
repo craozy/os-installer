@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/sysinfo"
 	"github.com/craozy/os-installer/internal/ui"
 )
@@ -17,11 +18,14 @@ import (
 var version = "dev"
 
 func main() {
-	dryRun := flag.Bool("dry-run", false, "muestra los comandos sin ejecutar ninguno")
-	demo := flag.Bool("demo", false, "usa hardware de ejemplo (implica --dry-run)")
-	logPath := flag.String("log", "/tmp/os-installer.log", "archivo de log")
-	showVersion := flag.Bool("version", false, "muestra la versión")
+	// La ayuda de los flags va en inglés, el idioma por defecto.
+	dryRun := flag.Bool("dry-run", false, "show the commands without running any")
+	demo := flag.Bool("demo", false, "use sample hardware (implies --dry-run)")
+	logPath := flag.String("log", "/tmp/os-installer.log", "log file")
+	langFlag := flag.String("lang", "en", "installer language: en or es (it can also be changed on the welcome screen)")
+	showVersion := flag.Bool("version", false, "show the version")
 	flag.Parse()
+	l := lang.Of(*langFlag)
 
 	if *showVersion {
 		fmt.Println("os-installer", version)
@@ -38,19 +42,19 @@ func main() {
 
 	if !*dryRun {
 		if os.Geteuid() != 0 {
-			fail("os-installer tiene que correr como root. Probá con: sudo os-installer")
+			fail(l.T("os-installer tiene que correr como root. Probá con: sudo os-installer"))
 		}
 		if !sys.UEFI {
-			fail("La PC no arrancó en modo UEFI. os-installer solo instala en UEFI.")
+			fail(l.T("La PC no arrancó en modo UEFI. os-installer solo instala en UEFI."))
 		}
 	}
 
 	// Los colores están pensados para fondo oscuro, como la consola de la ISO.
 	lipgloss.SetHasDarkBackground(true)
 
-	m := ui.New(sys, ui.Options{DryRun: *dryRun, LogPath: *logPath, Version: version})
+	m := ui.New(sys, ui.Options{DryRun: *dryRun, LogPath: *logPath, Version: version, Lang: *langFlag})
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
-		fail("Error en la pantalla: " + err.Error())
+		fail(l.F("Error en la pantalla: %s", err.Error()))
 	}
 }
 

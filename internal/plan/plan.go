@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
 
@@ -24,14 +25,17 @@ type Action struct {
 	Append    bool
 }
 
-// String muestra la acción como una línea de terminal, para el log y --dry-run.
-func (a Action) String() string {
+// String muestra la acción como una línea de terminal, en español.
+func (a Action) String() string { return a.Text(lang.ES) }
+
+// Text muestra la acción como una línea de terminal, para el log y --dry-run.
+func (a Action) Text(l lang.Lang) string {
 	var s string
 	switch {
 	case a.WriteFile != "" && a.Append:
-		s = "agregar a " + a.WriteFile
+		s = l.T("agregar a ") + a.WriteFile
 	case a.WriteFile != "":
-		s = "escribir " + a.WriteFile
+		s = l.T("escribir ") + a.WriteFile
 	case a.Shell != "":
 		s = a.Shell
 	default:
@@ -45,7 +49,7 @@ func (a Action) String() string {
 		s = strings.Join(parts, " ")
 	}
 	if a.Stdin != "" {
-		s += " <<< (oculto)"
+		s += l.T(" <<< (oculto)")
 	}
 	return s
 }
@@ -85,7 +89,7 @@ func Text(steps []Step) string {
 // Build arma el plan completo de la instalación.
 func Build(c config.Config, sys sysinfo.Info) []Step {
 	d := diskSteps(c, sys)
-	steps := append([]Step{releaseStep(touchedDisks(c))}, d.Steps...)
+	steps := append([]Step{releaseStep(touchedDisks(c), lang.Of(c.Lang))}, d.Steps...)
 	steps = append(steps, systemSteps(c, sys, d)...)
 	return steps
 }

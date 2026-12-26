@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/craozy/os-installer/internal/lang"
 )
 
 const (
@@ -52,7 +54,7 @@ func tag(text string, warn bool) string {
 	switch {
 	case warn:
 		st = st.Foreground(cWarn).Background(lipgloss.Color("#3a2420"))
-	case text == "sugerido":
+	case text == "sugerido" || text == lang.EN.T("sugerido"):
 		st = st.Foreground(cAccent).Background(lipgloss.Color("#3a2236"))
 	}
 	return st.Render(text)

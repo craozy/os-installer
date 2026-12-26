@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/craozy/os-installer/internal/lang"
 )
 
 // panel arma el contenido de la tarjeta: título, descripción y la pantalla.
@@ -14,14 +16,14 @@ func (m Model) panel(w, h int) string {
 		return m.viewWelcome(w)
 	}
 	info := steps[m.step]
-	desc := info.Desc
+	desc := m.T(info.Desc)
 	if m.step == sDisk {
 		desc = m.diskDesc()
 	}
 	if m.step == sPkgs {
-		desc = "Prendé las fichas que vas a usar. Siempre van: " + basePkgLine + "."
+		desc = m.F("Prendé las fichas que vas a usar. Siempre van: %s.", basePkgLine)
 	}
-	head := []string{sTitle.Render(info.Title)}
+	head := []string{sTitle.Render(m.T(info.Title))}
 	if desc != "" {
 		head = append(head, sDim.Width(w).Render(desc))
 	}
@@ -59,7 +61,22 @@ func (m Model) viewWelcome(w int) string {
 	}
 	logoBlock := center(w, lipgloss.JoinVertical(lipgloss.Left, b...))
 	text := lipgloss.NewStyle().Width(min(w, 66)).Align(lipgloss.Center).Foreground(cDim).
-		Render("Vas a elegir cada parte del sistema. No se instala nada que no hayas marcado, y el disco no se toca hasta que confirmes al final.")
+		Render(m.T("Vas a elegir cada parte del sistema. No se instala nada que no hayas marcado, y el disco no se toca hasta que confirmes al final."))
+
+	// Idioma del instalador: se cambia con ←/→.
+	langs := []struct {
+		l    lang.Lang
+		name string
+	}{{lang.EN, "English"}, {lang.ES, "Español"}}
+	var pills []string
+	for _, x := range langs {
+		if x.l == m.lang {
+			pills = append(pills, sBadge.Render(x.name))
+		} else {
+			pills = append(pills, sChip.Render(x.name))
+		}
+	}
+	selector := center(w, strings.Join(pills, " ")+sDim.Render("  ←→"))
 
 	var checks []string
 	check := func(ok bool, text string) {
@@ -70,23 +87,23 @@ func (m Model) viewWelcome(w int) string {
 		checks = append(checks, mark+" "+sText.Render(text))
 	}
 	info := func(text string) { checks = append(checks, sViolet.Render("i")+" "+sText.Render(text)) }
-	check(m.sys.UEFI, "Arrancó en modo UEFI")
-	check(m.sys.Online, "Conectado a internet")
+	check(m.sys.UEFI, m.T("Arrancó en modo UEFI"))
+	check(m.sys.Online, m.T("Conectado a internet"))
 	var disks []string
 	for _, d := range m.sys.Disks {
 		name := strings.TrimPrefix(d.Path, "/dev/")
 		if d.HasWindows {
-			name += " (con Windows)"
+			name += m.T(" (con Windows)")
 		}
 		disks = append(disks, name)
 	}
-	check(len(disks) > 0, "Discos: "+strings.Join(disks, " y "))
-	check(true, "Memoria RAM: "+m.sys.RAM)
-	info("Video: " + m.sys.GPU)
+	check(len(disks) > 0, m.F("Discos: %s", strings.Join(disks, m.T(" y "))))
+	check(true, m.F("Memoria RAM: %s", m.sys.RAM))
+	info(m.F("Video: %s", m.gpuName()))
 	if m.opts.DryRun {
-		info("Modo de prueba: no se ejecuta nada")
+		info(m.T("Modo de prueba: no se ejecuta nada"))
 	} else {
-		info("El pendrive de la ISO queda oculto")
+		info(m.T("El pendrive de la ISO queda oculto"))
 	}
 	cellW := (w - 2) / 2
 	cell := lipgloss.NewStyle().Width(cellW).Background(cRowBg).Padding(0, 1).MaxHeight(1)
@@ -98,8 +115,16 @@ func (m Model) viewWelcome(w int) string {
 		}
 		rows = append(rows, l+"  "+r)
 	}
-	return strings.Join([]string{logoBlock, "", center(w, sTitle.Render("Instalemos CachyOS, a tu manera")),
+	return strings.Join([]string{selector, "", logoBlock, "", center(w, sTitle.Render(m.T("Instalemos CachyOS, a tu manera"))),
 		center(w, text), "", strings.Join(rows, "\n")}, "\n")
+}
+
+// gpuName es la placa de video detectada, o "no detectada".
+func (m Model) gpuName() string {
+	if m.sys.GPU == "" {
+		return m.T("no detectada")
+	}
+	return m.sys.GPU
 }
 
 // optionBlock dibuja una opción: ● nombre ··· etiqueta, y abajo sus detalles.
@@ -126,7 +151,7 @@ func optionBlock(w int, selected bool, label, tg string, warn bool, details ...s
 
 // scroll muestra los bloques que entran en h líneas, siempre con el elegido a
 // la vista, y avisa cuántos quedan arriba o abajo.
-func scroll(blocks []string, sel, h, w int, gap bool) string {
+func scroll(blocks []string, sel, h, w int, gap bool, more string) string {
 	sep := ""
 	if gap {
 		sep = "\n"
@@ -149,13 +174,13 @@ func scroll(blocks []string, sel, h, w int, gap bool) string {
 			break
 		}
 	}
-	more := func(n int, arrow string) string {
+	moreLine := func(n int, arrow string) string {
 		if n == 0 {
 			return ""
 		}
-		return sDim.Width(w).Render(fmt.Sprintf("  %s %d más", arrow, n))
+		return sDim.Width(w).Render(fmt.Sprintf("  %s %d %s", arrow, n, more))
 	}
-	return more(from, "↑") + "\n" + strings.Join(blocks[from:to], "\n") + "\n" + more(len(blocks)-to, "↓")
+	return moreLine(from, "↑") + "\n" + strings.Join(blocks[from:to], "\n") + "\n" + moreLine(len(blocks)-to, "↓")
 }
 
 // localePreview muestra cómo se ven fechas y números con cada idioma.
@@ -171,14 +196,14 @@ func (m Model) viewList(w, h int) string {
 	l := m.lists[m.step]
 	var top, bottom []string
 	if m.step == sTZ {
-		f := sDim.Render("/ filtrar zonas")
+		f := sDim.Render(m.T("/ filtrar zonas"))
 		if l.filtering || l.filter != "" {
 			f = sAccent.Bold(true).Render("/ ") + sBright.Render(l.filter)
 			if l.filtering {
 				f += sAccent.Render("▏")
 			}
 		}
-		count := sDim.Render(fmt.Sprintf("%d de %d", len(l.visible()), len(l.items)))
+		count := sDim.Render(m.F("%d de %d", len(l.visible()), len(l.items)))
 		border := cLine
 		if l.filtering {
 			border = cAccent
@@ -187,18 +212,18 @@ func (m Model) viewList(w, h int) string {
 		top = append(top, box.Render(spread(w-4, f, "", count)))
 	}
 	if m.step == sGPU {
-		top = append(top, sOK.Render("✓ ")+sBright.Render("Detecté: "+m.sys.GPU)+
-			sDim.Render(" · con Automático, chwd elige el driver"), "")
+		top = append(top, sOK.Render("✓ ")+sBright.Render(m.F("Detecté: %s", m.gpuName()))+
+			sDim.Render(m.T(" · con Automático, chwd elige el driver")), "")
 	}
 	win := m.windowsSurvives()
 	if m.step == sLang {
-		bottom = append(bottom, "", sDim.Render("así se ve  ")+sText.Render(localePreview[l.value()]))
+		bottom = append(bottom, "", sDim.Render(m.T("así se ve  "))+sText.Render(localePreview[l.value()]))
 	}
 	if m.step == sBoot && win {
-		bottom = append(bottom, "", sViolet.Render("i Se encontró Windows: con Limine, GRUB y rEFInd se agrega al menú de arranque."))
+		bottom = append(bottom, "", sViolet.Render(m.T("i Se encontró Windows: con Limine, GRUB y rEFInd se agrega al menú de arranque.")))
 	}
 	if m.step == sKernel {
-		bottom = append(bottom, "", sDim.Render("Podés sumar otro kernel después con pacman y elegirlo al arrancar."))
+		bottom = append(bottom, "", sDim.Render(m.T("Podés sumar otro kernel después con pacman y elegirlo al arrancar.")))
 	}
 
 	wmLabel := m.lists[sWM].items[m.lists[sWM].sel].Label
@@ -207,20 +232,20 @@ func (m Model) viewList(w, h int) string {
 	for pos, i := range l.visible() {
 		it := l.items[i]
 		if m.step == sBoot && it.Value == "systemd-boot" && win {
-			it.Tag, it.Warn = "no ve Windows", true
+			it.Tag, it.Warn = m.T("no ve Windows"), true
 		}
 		sel := i == l.sel
 		if m.step == sShell {
 			sel = it.Value == m.shellValue()
 			if !m.shellOK(i) {
 				blocks = append(blocks, lipgloss.NewStyle().Width(w).Padding(0, 1).Render(
-					sFaint.Render("○ "+it.Label)+"  "+tag("no anda con "+wmLabel, true)+"\n  "+sFaint.Render(it.Detail)))
+					sFaint.Render("○ "+m.T(it.Label))+"  "+tag(m.F("no anda con %s", wmLabel), true)+"\n  "+sFaint.Render(m.T(it.Detail))))
 				continue
 			}
-			blocks = append(blocks, optionBlock(w, sel, it.Label, it.Tag, it.Warn, sDim.Render(it.Detail),
-				sOK.Render("✓ funciona con "+wmLabel)))
+			blocks = append(blocks, optionBlock(w, sel, m.T(it.Label), m.T(it.Tag), it.Warn, sDim.Render(m.T(it.Detail)),
+				sOK.Render(m.F("✓ funciona con %s", wmLabel))))
 		} else {
-			blocks = append(blocks, optionBlock(w, sel, it.Label, it.Tag, it.Warn, sDim.Render(it.Detail)))
+			blocks = append(blocks, optionBlock(w, sel, m.T(it.Label), m.T(it.Tag), it.Warn, sDim.Render(m.T(it.Detail))))
 		}
 		if sel {
 			selPos = pos
@@ -232,7 +257,7 @@ func (m Model) viewList(w, h int) string {
 	}
 	room := h - fixed
 	gap := lipgloss.Height(strings.Join(blocks, "\n"))+len(blocks)-1 <= room
-	list := scroll(blocks, selPos, room, w, gap)
+	list := scroll(blocks, selPos, room, w, gap, m.T("más"))
 	return strings.Join(append(append(top, list), bottom...), "\n")
 }
 
@@ -250,7 +275,7 @@ func (m Model) viewWM(w int) string {
 		pw := cardW - 4
 		title := mark + " " + ls.Render(it.Label)
 		title += strings.Repeat(" ", max(pw-lipgloss.Width(title)-lipgloss.Width(tag(it.Tag, false)), 1)) + tag(it.Tag, false)
-		body := strings.Join([]string{tilePreview(it.Value, pw, on), title, sDim.Width(pw).Render(it.Detail)}, "\n")
+		body := strings.Join([]string{tilePreview(it.Value, pw, on), title, sDim.Width(pw).Render(m.T(it.Detail))}, "\n")
 		cards = append(cards, lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).
 			Padding(0, 1).Width(cardW-2).Render(body))
 	}
@@ -262,7 +287,7 @@ func (m Model) viewWM(w int) string {
 		}
 		rows = append(rows, row)
 	}
-	note := sDim.Width(w).Render("Todos son Wayland. Sin shell se suma lo mínimo: waybar (barra), fuzzel (lanzador) y mako (avisos).")
+	note := sDim.Width(w).Render(m.T("Todos son Wayland. Sin shell se suma lo mínimo: waybar (barra), fuzzel (lanzador) y mako (avisos)."))
 	return strings.Join(rows, "\n") + "\n" + note
 }
 
@@ -317,25 +342,25 @@ func (m Model) viewUser(w int) string {
 	field := func(pos int) string {
 		i := userFields[pos]
 		focused := m.focus == pos
-		label, line := sDim.Render(userLabels[i]), lipgloss.NewStyle().Foreground(cBorder)
+		label, line := sDim.Render(m.T(userLabels[i])), lipgloss.NewStyle().Foreground(cBorder)
 		if focused {
-			label, line = sAccent.Render(userLabels[i]), line.Foreground(cAccent)
+			label, line = sAccent.Render(m.T(userLabels[i])), line.Foreground(cAccent)
 		}
 		value := lipgloss.NewStyle().Width(colW).MaxHeight(1).Render(" " + m.inputs[i].View())
 		help := ""
 		switch i {
 		case 2:
-			help = sDim.Render("minúsculas, sin espacios")
+			help = sDim.Render(m.T("minúsculas, sin espacios"))
 		case 0:
-			help = sDim.Render("así se ve en la red")
+			help = sDim.Render(m.T("así se ve en la red"))
 		case 4:
 			p1, p2 := m.inputs[3].Value(), m.inputs[4].Value()
 			switch {
 			case p2 == "":
 			case p1 == p2:
-				help = sOK.Render("✓ coinciden")
+				help = sOK.Render(m.T("✓ coinciden"))
 			default:
-				help = sWarn.Render("✗ no coinciden")
+				help = sWarn.Render(m.T("✗ no coinciden"))
 			}
 		}
 		return lipgloss.NewStyle().Width(colW).Render(label + "\n" + value + "\n" + line.Render(strings.Repeat("━", colW)) + "\n" + help)
@@ -344,7 +369,7 @@ func (m Model) viewUser(w int) string {
 	if m.sameRoot {
 		mark = sAccent.Render("[x]")
 	}
-	root := mark + " " + sText.Render("Misma contraseña para root")
+	root := mark + " " + sText.Render(m.T("Misma contraseña para root"))
 	if m.focus == len(userFields) {
 		root = sSel.Render(sAccent.Render("› ") + root)
 	} else {
@@ -391,7 +416,7 @@ func (m Model) viewPkgs(w int) string {
 		if s, ok := catShort[cat]; ok {
 			name = s
 		}
-		label := lipgloss.NewStyle().Width(labelW).Foreground(cDim).Render(name)
+		label := lipgloss.NewStyle().Width(labelW).Foreground(cDim).Render(m.T(name))
 		return lipgloss.NewStyle().Width(colW).Render(lipgloss.JoinHorizontal(lipgloss.Top, label, strings.Join(lines, "\n")))
 	}
 	var rows []string
@@ -408,9 +433,9 @@ func (m Model) viewPkgs(w int) string {
 		}
 		switch {
 		case p.ID == engramID && !m.anyAgent():
-			detail += sWarn.Render("  necesita un agente de IA: prendé Claude Code, OpenCode o Codex")
+			detail += sWarn.Render(m.T("  necesita un agente de IA: prendé Claude Code, OpenCode o Codex"))
 		case p.Sub != "":
-			detail += sDim.Render("  " + p.Sub)
+			detail += sDim.Render("  " + m.T(p.Sub))
 		}
 	}
 	return strings.Join(rows[:len(rows)-1], "\n") + "\n\n" + detail

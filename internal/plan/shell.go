@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/lang"
 )
 
 // DesktopShell es una shell del escritorio que se instala al final.
@@ -86,7 +87,7 @@ func shellStep(c config.Config) (Step, bool) {
 		acts = append(acts, asUser(autostartScript(c.WM, sh.Start)))
 	}
 	acts = append(acts, run("rm", "-f", Target+sudoTmp))
-	return Step{Title: "Shell del escritorio (" + sh.Name + ")", Actions: acts}, true
+	return Step{Title: lang.Of(c.Lang).F("Shell del escritorio (%s)", sh.Name), Actions: acts}, true
 }
 
 // autostartScript copia la configuración por defecto del entorno (si el usuario

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
 
@@ -221,34 +222,35 @@ func windowsESPs(c config.Config, sys sysinfo.Info, d diskResult) []string {
 func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	repo, aur := Packages(c)
 	wins := windowsESPs(c, sys, d)
+	l := lang.Of(c.Lang)
 	var steps []Step
 
-	steps = append(steps, Step{Title: "Preparando las descargas", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Preparando las descargas"), Actions: []Action{
 		optional(sh(parallelDownloads)),
 		optional(sh(rankMirrors)),
 	}})
 	// El hook de mkinitcpio (90-mkinitcpio-install) NO se apaga: además del
 	// initramfs, copia el kernel a /boot y crea su preset en /etc/mkinitcpio.d.
 	// Sin él, el sistema no arranca.
-	steps = append(steps, Step{Title: "Instalando paquetes (pacstrap)", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Instalando paquetes (pacstrap)"), Actions: []Action{
 		run(append([]string{"pacstrap", "-K", Target}, repo...)...),
 	}})
 	// pacstrap usa la configuración de la ISO (con los repos de CachyOS), pero el
 	// sistema nuevo queda con el pacman.conf de Arch puro. Sin esto, todo lo que
 	// se instale después (chwd, paru) no encuentra los paquetes de CachyOS.
-	steps = append(steps, Step{Title: "Repositorios de CachyOS", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Repositorios de CachyOS"), Actions: []Action{
 		run("cp", "-f", "/etc/pacman.conf", Target+"/etc/pacman.conf"),
 		sh("cp -f /etc/pacman.d/*mirrorlist " + Target + "/etc/pacman.d/"), // sin las copias -backup
 		write(makepkgTmp, makepkgTmpConf),
 		chroot("pacman-key", "--populate", "archlinux", "cachyos"),
 		chroot("pacman", "-Sy"),
 	}})
-	steps = append(steps, Step{Title: "Generando fstab", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Generando fstab"), Actions: []Action{
 		sh("genfstab -U " + Target + " >> " + Target + "/etc/fstab"),
 	}})
 
 	locale := c.Locale
-	steps = append(steps, Step{Title: "Idioma, teclado y zona horaria", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Idioma, teclado y zona horaria"), Actions: []Action{
 		chroot("ln", "-sf", "/usr/share/zoneinfo/"+c.Timezone, "/etc/localtime"),
 		chroot("hwclock", "--systohc"),
 		write("/etc/locale.gen", locale+" UTF-8\nen_US.UTF-8 UTF-8\n"),
@@ -269,18 +271,18 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	} else {
 		users = append(users, chroot("passwd", "-l", "root"))
 	}
-	steps = append(steps, Step{Title: "Usuario y contraseñas", Actions: users})
+	steps = append(steps, Step{Title: l.T("Usuario y contraseñas"), Actions: users})
 
 	if c.GPU == "auto" {
 		// Opcional: si chwd falla, el sistema arranca igual con mesa y se corre después.
-		steps = append(steps, Step{Title: "Drivers de video (chwd)", Actions: []Action{optional(chroot("chwd", "-a"))}})
+		steps = append(steps, Step{Title: l.T("Drivers de video (chwd)"), Actions: []Action{optional(chroot("chwd", "-a"))}})
 	}
 
 	services := []string{"NetworkManager", "greetd"}
 	if has(c.Packages, "bluez") {
 		services = append(services, "bluetooth")
 	}
-	steps = append(steps, Step{Title: "Servicios e inicio de sesión", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Servicios e inicio de sesión"), Actions: []Action{
 		write("/etc/systemd/zram-generator.conf", "[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\n"),
 		write("/etc/greetd/config.toml", fmt.Sprintf(
 			"[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tuigreet --time --remember --asterisks --cmd %s\"\nuser = \"greeter\"\n",
@@ -288,7 +290,7 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		chroot(append([]string{"systemctl", "enable"}, services...)...),
 	}})
 
-	steps = append(steps, Step{Title: "Gestor de arranque (" + c.Bootloader + ")", Actions: bootActions(c, d, wins)})
+	steps = append(steps, Step{Title: l.F("Gestor de arranque (%s)", c.Bootloader), Actions: bootActions(c, d, wins)})
 	if len(wins) > 0 && c.Bootloader != "systemd-boot" {
 		steps[len(steps)-1].Title += " + Windows"
 	}
@@ -306,7 +308,7 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 			acts = append(acts, optional(asUser(c, "pacman -Qq "+pkg+" >/dev/null 2>&1 || "+paru+pkg)))
 		}
 		acts = append(acts, run("rm", "-f", Target+sudoTmp))
-		steps = append(steps, Step{Title: "Paquetes extra con paru (AUR)", Actions: acts})
+		steps = append(steps, Step{Title: l.T("Paquetes extra con paru (AUR)"), Actions: acts})
 	}
 
 	// Engram se configura después de instalar los agentes (algunos vienen del AUR).
@@ -320,7 +322,7 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 			}
 		}
 		if len(acts) > 0 {
-			steps = append(steps, Step{Title: "Engram para los agentes de IA", Actions: acts})
+			steps = append(steps, Step{Title: l.T("Engram para los agentes de IA"), Actions: acts})
 		}
 	}
 
@@ -343,14 +345,14 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		}
 	}
 	if len(acts) > 0 {
-		steps = append(steps, Step{Title: "Instalando " + strings.Join(fromOmarchy, " y "), Actions: acts})
+		steps = append(steps, Step{Title: l.F("Instalando %s", strings.Join(fromOmarchy, l.T(" y "))), Actions: acts})
 	}
 
 	if st, ok := shellStep(c); ok {
 		steps = append(steps, st)
 	}
 
-	steps = append(steps, Step{Title: "Terminando", Actions: []Action{
+	steps = append(steps, Step{Title: l.T("Terminando"), Actions: []Action{
 		run("rm", "-f", Target+makepkgTmp),
 		run("sync"),
 		// pacman-key deja andando gpg-agent adentro del sistema nuevo y no deja desmontar.

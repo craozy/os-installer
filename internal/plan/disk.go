@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/craozy/os-installer/internal/config"
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
 
@@ -41,8 +42,8 @@ func touchedDisks(c config.Config) []string {
 // releaseStep desmonta /mnt y lo que esté en uso en los discos que se tocan
 // (por ejemplo, una partición que montó el escritorio de la ISO o un intento
 // anterior). Si no hay nada montado, no pasa nada.
-func releaseStep(disks []string) Step {
-	st := Step{Title: "Preparando los discos"}
+func releaseStep(disks []string, l lang.Lang) Step {
+	st := Step{Title: l.T("Preparando los discos")}
 	st.Actions = append(st.Actions, Action{Shell: "umount -R " + Target + " 2>/dev/null; true"})
 	for _, d := range disks {
 		st.Actions = append(st.Actions, Action{Shell: "for p in $(lsblk -ln -o PATH " + d +
@@ -52,25 +53,26 @@ func releaseStep(disks []string) Step {
 }
 
 func diskSteps(c config.Config, sys sysinfo.Info) diskResult {
+	l := lang.Of(c.Lang)
 	switch c.Mode {
 	case config.ModeDual:
 		disk, _ := sys.Disk(c.Disk)
 		n := disk.MaxPartNum() + 1
-		return newLayout(c.Disk, c.RootFS, n, false)
+		return newLayout(c.Disk, c.RootFS, n, false, l)
 	case config.ModeManual:
 		return manualLayout(c, sys)
 	default:
-		r := newLayout(c.Disk, c.RootFS, 1, true)
+		r := newLayout(c.Disk, c.RootFS, 1, true, l)
 		r.Wiped = c.Disk
 		return r
 	}
 }
 
 // newLayout crea EFI (1 GB) + raíz. Con wipe borra antes la tabla de particiones.
-func newLayout(disk, fs string, n int, wipe bool) diskResult {
+func newLayout(disk, fs string, n int, wipe bool, l lang.Lang) diskResult {
 	m := n + 1
 	esp, root := sysinfo.PartPath(disk, n), sysinfo.PartPath(disk, m)
-	part := Step{Title: "Particionando " + disk}
+	part := Step{Title: l.F("Particionando %s", disk)}
 	if wipe {
 		part.Actions = append(part.Actions, run("sgdisk", "--zap-all", disk))
 	}
@@ -82,8 +84,8 @@ func newLayout(disk, fs string, n int, wipe bool) diskResult {
 		run("partprobe", disk),
 		run("udevadm", "settle"),
 	)
-	format := Step{Title: "Formateando particiones", Actions: []Action{mkfs(esp, "fat32"), mkfs(root, fs)}}
-	mount := Step{Title: "Montando el sistema nuevo"}
+	format := Step{Title: l.T("Formateando particiones"), Actions: []Action{mkfs(esp, "fat32"), mkfs(root, fs)}}
+	mount := Step{Title: l.T("Montando el sistema nuevo")}
 	mount.Actions = append(mount.Actions, mountRoot(root, fs, true)...)
 	mount.Actions = append(mount.Actions,
 		run("mkdir", "-p", Target+"/boot"),
@@ -180,13 +182,14 @@ func typeCode(p config.Partition) string {
 }
 
 func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
+	l := lang.Of(c.Lang)
 	parts := make([]config.Partition, len(c.Parts))
 	copy(parts, c.Parts)
 
 	// Particiones nuevas: cada una usa el espacio libre que queda en su disco.
 	// Primero se borran las particiones marcadas, para liberar su espacio.
 	var steps []Step
-	del := Step{Title: "Borrando particiones"}
+	del := Step{Title: l.T("Borrando particiones")}
 	for _, p := range parts {
 		if p.Delete && !p.Windows && !p.New {
 			disk, n := splitPart(p.Path)
@@ -199,7 +202,7 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 	}
 
 	// Primero las de tamaño fijo y al final las que usan "todo lo libre".
-	create := Step{Title: "Creando particiones nuevas"}
+	create := Step{Title: l.T("Creando particiones nuevas")}
 	next := map[string]int{}
 	order := make([]int, 0, len(parts))
 	for i := range parts {
@@ -233,7 +236,7 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 		steps = append(steps, create)
 	}
 
-	format := Step{Title: "Formateando particiones"}
+	format := Step{Title: l.T("Formateando particiones")}
 	for _, p := range parts {
 		if p.Format && !p.Windows && !p.Delete {
 			format.Actions = append(format.Actions, mkfs(p.Path, p.FS))
@@ -244,7 +247,7 @@ func manualLayout(c config.Config, sys sysinfo.Info) diskResult {
 	}
 
 	res := diskResult{}
-	mount := Step{Title: "Montando el sistema nuevo"}
+	mount := Step{Title: l.T("Montando el sistema nuevo")}
 	var others []config.Partition
 	for _, p := range parts {
 		if p.Delete {

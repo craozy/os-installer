@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craozy/os-installer/internal/lang"
 	"github.com/craozy/os-installer/internal/plan"
 )
 
@@ -18,7 +19,7 @@ func TestRunDryRun(t *testing.T) {
 		{Title: "Dos", Actions: []plan.Action{{WriteFile: file, Content: "x"}}},
 	}
 	var log bytes.Buffer
-	if err := Run(context.Background(), steps, true, &log, nil); err != nil {
+	if err := Run(context.Background(), steps, true, &log, nil, lang.ES); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(log.String(), "$ echo hola") || !strings.Contains(log.String(), "$ escribir "+file) ||
@@ -38,7 +39,7 @@ func TestRunReal(t *testing.T) {
 	}}}
 	var log bytes.Buffer
 	events := make(chan Event, 10)
-	if err := Run(context.Background(), steps, false, &log, events); err != nil {
+	if err := Run(context.Background(), steps, false, &log, events, lang.ES); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(log.String(), "hola") {
@@ -65,7 +66,7 @@ func TestRunOptionalFailureContinues(t *testing.T) {
 	}}}
 	var log bytes.Buffer
 	events := make(chan Event, 10)
-	if err := Run(context.Background(), steps, false, &log, events); err != nil {
+	if err := Run(context.Background(), steps, false, &log, events, lang.ES); err != nil {
 		t.Fatalf("un paso opcional no debería frenar la instalación: %v", err)
 	}
 	close(events)

@@ -231,7 +231,7 @@ var demoLsblk []byte
 // Demo devuelve la máquina de ejemplo de la maqueta (para --demo).
 func Demo() Info {
 	disks, _ := ParseLsblk(demoLsblk)
-	return Info{UEFI: true, Online: true, RAM: "16 GB", GPU: "VirtIO GPU (máquina virtual)", Disks: disks}
+	return Info{UEFI: true, Online: true, RAM: "16 GB", GPU: "Red Hat VirtIO GPU", Disks: disks}
 }
 
 // Detect lee el sistema real.
@@ -285,7 +285,7 @@ func readRAM() string {
 func readGPU() string {
 	out, err := exec.Command("lspci").Output()
 	if err != nil {
-		return "no detectada"
+		return "" // la interfaz muestra "no detectada" en su idioma
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.Contains(line, "VGA compatible controller") || strings.Contains(line, "3D controller") {
@@ -294,7 +294,7 @@ func readGPU() string {
 			}
 		}
 	}
-	return "no detectada"
+	return "" // la interfaz muestra "no detectada" en su idioma
 }
 
 func checkOnline() bool {
