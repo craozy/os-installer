@@ -112,6 +112,7 @@ var shellItems = []item{
 	{Label: "DankMaterialShell", Detail: "Material Design, muy completa", Tag: "repo oficial", Value: "dms"},
 	{Label: "Caelestia", Detail: "estilo propio, con muchas animaciones", Tag: "AUR", Value: "caelestia"},
 	{Label: "Serpantinum", Detail: "shell completa: audio, grabación de pantalla y temas", Tag: "GitHub", Value: "serpantinum"},
+	{Label: "Smooty", Detail: "barra, paneles, Ajustes, IA y su propia pantalla de inicio", Tag: "GitHub", Value: "smooty"},
 }
 
 var fsItems = []item{

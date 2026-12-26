@@ -175,3 +175,15 @@ func TestFasterInstall(t *testing.T) {
 		t.Error("generar el initramfs no puede ser opcional")
 	}
 }
+
+func TestSmootyShell(t *testing.T) {
+	c := baseConfig()
+	c.WM, c.DesktopShell = "niri", "smooty"
+	text := Text(Build(c, sysinfo.Demo()))
+	mustContain(t, text, "git clone --depth 1 https://github.com/craozy/smooty.git ~/.local/src/smooty",
+		"./install.sh --yes", "Shell del escritorio (Smooty)")
+	// Smooty se encarga del arranque: no se toca la configuración del entorno.
+	if strings.Contains(text, "spawn-at-startup") {
+		t.Error("con Smooty no hay que agregar la línea de arranque")
+	}
+}

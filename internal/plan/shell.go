@@ -11,14 +11,20 @@ import (
 type DesktopShell struct {
 	ID, Name string
 	WMs      []string // entornos con los que anda
-	Start    string   // comando que la arranca junto con el entorno
+	Start    string   // comando que la arranca junto con el entorno ("" si la shell se encarga sola)
 }
+
+// SmootyRepo es el repositorio de Smooty. Su install.sh hace todo: paquetes,
+// núcleo en Rust, configuración del compositor (con el arranque) y la pantalla
+// de inicio, con tuigreet de respaldo.
+const SmootyRepo = "https://github.com/craozy/smooty.git"
 
 // DesktopShells son las shells que se ofrecen después de elegir el entorno.
 var DesktopShells = []DesktopShell{
 	{ID: "dms", Name: "DankMaterialShell", WMs: []string{"hyprland", "niri", "mangowc", "sway"}, Start: "dms run"},
 	{ID: "caelestia", Name: "Caelestia", WMs: []string{"hyprland", "mangowc"}, Start: "caelestia shell -d"},
 	{ID: "serpantinum", Name: "Serpantinum", WMs: []string{"hyprland", "niri", "mangowc", "sway"}, Start: "serpantinumd start"},
+	{ID: "smooty", Name: "Smooty", WMs: []string{"hyprland", "niri", "mangowc", "sway"}},
 }
 
 // FindShell busca una shell por id.
@@ -67,8 +73,20 @@ func shellStep(c config.Config) (Step, bool) {
 			optional(chroot("pacman", "-S", "--needed", "--noconfirm", "git")),
 			asUser("rm -rf ~/.cache/serpantinum-src && git clone --depth 1 https://github.com/ilyamiro/serpantinum.git ~/.cache/serpantinum-src"+
 				" && cd ~/.cache/serpantinum-src/packaging/aur/serpantinum && makepkg -si --noconfirm"))
+	case "smooty":
+		// Con --yes no pregunta nada (instala también los opcionales). El repo queda en
+		// ~/.local/src/smooty: para actualizar, git pull y volver a correr ./install.sh.
+		acts = append(acts,
+			optional(chroot("pacman", "-S", "--needed", "--noconfirm", "git")),
+			asUser("rm -rf ~/.local/src/smooty && git clone --depth 1 "+SmootyRepo+" ~/.local/src/smooty"+
+				" && cd ~/.local/src/smooty && ./install.sh --yes"))
 	}
-	acts = append(acts, asUser(autostartScript(c.WM, sh.Start)), run("rm", "-f", Target+sudoTmp))
+	// Smooty escribe sola la configuración del compositor con su arranque: si le
+	// agregáramos la línea, vería el archivo modificado y no lo tomaría como suyo.
+	if sh.Start != "" {
+		acts = append(acts, asUser(autostartScript(c.WM, sh.Start)))
+	}
+	acts = append(acts, run("rm", "-f", Target+sudoTmp))
 	return Step{Title: "Shell del escritorio (" + sh.Name + ")", Actions: acts}, true
 }
 
