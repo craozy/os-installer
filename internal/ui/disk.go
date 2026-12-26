@@ -358,7 +358,7 @@ func newPart(parts []config.Partition, disk string) config.Partition {
 	}
 }
 
-func (m Model) viewDisk(w int) string {
+func (m Model) viewDisk(w, h int) string {
 	var b strings.Builder
 	var pills []string
 	for i, name := range modeNames {
@@ -372,7 +372,7 @@ func (m Model) viewDisk(w int) string {
 
 	switch m.mode {
 	case config.ModeManual:
-		b.WriteString(m.viewManual(w))
+		b.WriteString(m.viewManual(w, h-2)) // -2: las fichas de modo y la línea en blanco
 	case config.ModeDual:
 		b.WriteString(m.viewDual(w))
 	default:
@@ -452,35 +452,43 @@ func (m Model) viewDual(w int) string {
 	return strings.Join(rows, "\n")
 }
 
-func (m Model) viewManual(w int) string {
-	var b strings.Builder
+func (m Model) viewManual(w, h int) string {
+	// Se arman las líneas de la tabla por separado para poder hacer scroll.
+	// cur es la línea del cursor y curTitle, la del título de su disco.
+	var lines []string
+	cur, curTitle := 0, 0
+	add := func(s string, _ int) { lines = append(lines, s) }
 	header := sDim.Render(fmt.Sprintf("  %-16s %-13s %-7s %-7s %s", "PARTICIÓN", "TAMAÑO", "FORMATO", "MONTAR", "FORMATEAR"))
 	lastDisk := ""
+	t := 0
 	for i, r := range m.manualRows() {
 		if r.disk != lastDisk {
 			if lastDisk != "" {
-				b.WriteString("\n")
+				add("", t)
 			}
 			if d, ok := m.sys.Disk(r.disk); ok {
-				b.WriteString(sBright.Render(d.Path) + sDim.Render(fmt.Sprintf(" · %s · %s ", d.Model, d.Size)) + tag(d.Kind(), false) + "\n")
-				b.WriteString(m.diskBar(r.disk, w) + "\n")
+				t = len(lines)
+				add(sBright.Render(d.Path)+sDim.Render(fmt.Sprintf(" · %s · %s ", d.Model, d.Size))+tag(d.Kind(), false), t)
+				add(m.diskBar(r.disk, w), t)
 			}
-			b.WriteString(header + "\n")
+			add(header, t)
 			lastDisk = r.disk
 		}
 		selected := i == m.manualCur
-		var line string
+		if selected {
+			cur, curTitle = len(lines), t
+		}
 		if r.part < 0 {
 			free := m.freeBytes(r.disk)
-			line = fmt.Sprintf("%-16s %-13s", "espacio libre", sysinfo.HumanSize(free))
+			line := fmt.Sprintf("%-16s %-13s", "espacio libre", sysinfo.HumanSize(free))
 			hint := "← n crea una partición"
 			if free < 1<<30 {
 				hint = "(sin espacio libre)"
 			}
 			if selected {
-				b.WriteString(sSel.Width(w).Render(sAccent.Render("› ")+sBright.Render(line)+" "+sDim.Render(hint)) + "\n")
+				add(sSel.Width(w).Render(sAccent.Render("› ")+sBright.Render(line)+" "+sDim.Render(hint)), t)
 			} else {
-				b.WriteString("  " + sAccent.Render(line) + " " + sDim.Render(hint) + "\n")
+				add("  "+sAccent.Render(line)+" "+sDim.Render(hint), t)
 			}
 			continue
 		}
@@ -511,7 +519,7 @@ func (m Model) viewManual(w int) string {
 		if m.sizeEdit && r.part == m.sizePart {
 			size = m.sizeInput.View() + " GB"
 		}
-		line = fmt.Sprintf("%-16s %-13s %-7s %-7s %s", name, size, fs, mount, fmtTxt)
+		line := fmt.Sprintf("%-16s %-13s %-7s %-7s %s", name, size, fs, mount, fmtTxt)
 		if selected {
 			line = sSel.Width(w).Render(sAccent.Render("› ") + sBright.Render(line))
 		} else {
@@ -526,9 +534,9 @@ func (m Model) viewManual(w int) string {
 			}
 			line = "  " + style.Render(line)
 		}
-		b.WriteString(line + "\n")
+		add(line, t)
 	}
-	b.WriteString("\n")
+
 	errs := config.ManualErrors(m.manual)
 	var checks []string
 	for _, e := range errs {
@@ -540,8 +548,46 @@ func (m Model) viewManual(w int) string {
 	if m.windowsSurvives() {
 		checks = append(checks, sViolet.Render("i Windows detectado: se agrega al menú de arranque"))
 	}
-	b.WriteString(strings.Join(checks, "\n"))
-	return b.String()
+	// Las verificaciones quedan siempre a la vista; la tabla usa el resto.
+	room := h - len(checks) - 1
+	table := strings.Join(windowLines(lines, cur, curTitle, room, w), "\n")
+	return table + "\n\n" + strings.Join(checks, "\n")
+}
+
+// windowLines recorta la tabla a room líneas, con el cursor a la vista. Si el
+// título del disco del cursor quedó arriba, se repite al principio, y avisa
+// cuántas líneas quedan arriba y abajo.
+func windowLines(lines []string, cur, curTitle, room, w int) []string {
+	if len(lines) <= room || room <= 0 {
+		return lines
+	}
+	more := func(n int, arrow string) string {
+		return sDim.Width(w).Render(fmt.Sprintf("  %s %d más", arrow, n))
+	}
+	// Primero: que la ventana empiece en el título del disco del cursor.
+	from := curTitle
+	size := room - 1 // la línea de "↓ más"
+	if from > 0 {
+		size-- // la de "↑ más"
+	}
+	if cur >= from+size {
+		// No entra desde el título: se centra el cursor y se repite el título arriba.
+		size = max(room-3, 1)
+		from = max(min(cur-size/2, len(lines)-size), curTitle+1)
+	}
+	to := min(from+size, len(lines))
+	var out []string
+	if from > 0 {
+		out = append(out, more(from, "↑"))
+	}
+	if from > curTitle {
+		out = append(out, lines[curTitle])
+	}
+	out = append(out, lines[from:to]...)
+	if to < len(lines) {
+		out = append(out, more(len(lines)-to, "↓"))
+	}
+	return out
 }
 
 // diskBar dibuja cómo queda repartido el disco: Windows en azul, la raíz de

@@ -35,7 +35,7 @@ func (m Model) panel(w, h int) string {
 	var body string
 	switch m.step {
 	case sDisk:
-		body = m.viewDisk(w)
+		body = m.viewDisk(w, room)
 	case sWM:
 		body = m.viewWM(w)
 	case sUser:

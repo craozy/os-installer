@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/craozy/os-installer/internal/config"
 	"github.com/craozy/os-installer/internal/plan"
@@ -202,5 +203,26 @@ func TestEngramNeedsAnAgent(t *testing.T) {
 	toggle(engramID)
 	if p := m.Config().Packages; !contains2(p, "engram") || !contains2(p, "claude") {
 		t.Fatalf("con Claude Code, Engram se tiene que poder marcar: %v", p)
+	}
+}
+
+func TestManualScrollsInSmallTerminal(t *testing.T) {
+	m := New(sysinfo.Demo(), Options{DryRun: true})
+	m.width, m.height = 100, 24
+	m = walkTo(t, m, sDisk)
+	m = press(t, m, tab, tab) // Manual
+	m.manualCur = len(m.manualRows()) - 1
+	view := m.View()
+	if lipgloss.Height(view) > m.height {
+		t.Errorf("la pantalla mide %d líneas y la terminal %d", lipgloss.Height(view), m.height)
+	}
+	var cursor string
+	for _, l := range strings.Split(view, "\n") {
+		if strings.Contains(l, "›") && strings.Contains(l, "espacio libre") {
+			cursor = l
+		}
+	}
+	if cursor == "" || !strings.Contains(view, "↑") || !strings.Contains(view, "/dev/sda") {
+		t.Errorf("con la terminal chica, la última fila y su disco se tienen que ver:\n%s", view)
 	}
 }
