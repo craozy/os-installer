@@ -196,3 +196,14 @@ func TestFleaFromOmarchy(t *testing.T) {
 		t.Error("flea no está en los repos: se instala aparte, desde Omarchy")
 	}
 }
+
+func TestNiriWithoutNautilus(t *testing.T) {
+	c := baseConfig()
+	c.WM = "niri"
+	c.Packages = append(c.Packages, "flea")
+	repo, _ := Packages(c)
+	if has(repo, "xdg-desktop-portal-gnome") || !has(repo, "xdg-desktop-portal-gtk") {
+		t.Errorf("Niri tiene que usar el portal GTK (el de GNOME trae Nautilus): %v", repo)
+	}
+	mustContain(t, Text(Build(c, sysinfo.Demo())), "org.freedesktop.impl.portal.FileChooser=flea", "niri-portals.conf")
+}

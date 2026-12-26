@@ -89,9 +89,11 @@ type wmInfo struct{ pkg, portal, cmd string }
 
 var wms = map[string]wmInfo{
 	"hyprland": {"hyprland", "xdg-desktop-portal-hyprland", "Hyprland"},
-	"niri":     {"niri", "xdg-desktop-portal-gnome", "niri-session"},
-	"mangowc":  {"", "xdg-desktop-portal-wlr", "mango"}, // en el AUR se llama mangowm-git
-	"sway":     {"sway", "xdg-desktop-portal-wlr", "sway"},
+	// Niri usa el portal GTK: el de GNOME (el que permite compartir pantalla en
+	// Niri) depende de Nautilus y lo instalaría sí o sí.
+	"niri":    {"niri", "xdg-desktop-portal-gtk", "niri-session"},
+	"mangowc": {"", "xdg-desktop-portal-wlr", "mango"}, // en el AUR se llama mangowm-git
+	"sway":    {"sway", "xdg-desktop-portal-wlr", "sway"},
 }
 
 // aurNames traduce el id de la pantalla al nombre real del paquete en el AUR.
@@ -333,6 +335,12 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 	if has(c.Packages, "flea") {
 		// Flea abre las carpetas (explorador por defecto del usuario).
 		acts = append(acts, optional(asUser(c, "xdg-mime default "+FleaDesktop+" inode/directory")))
+		if c.WM == "niri" {
+			// En Niri, los diálogos de abrir y guardar también son de Flea (trae su portal).
+			acts = append(acts, optional(asUser(c, "mkdir -p ~/.config/xdg-desktop-portal && printf '"+
+				`[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=flea\n`+
+				"' > ~/.config/xdg-desktop-portal/niri-portals.conf")))
+		}
 	}
 	if len(acts) > 0 {
 		steps = append(steps, Step{Title: "Instalando " + strings.Join(fromOmarchy, " y "), Actions: acts})
