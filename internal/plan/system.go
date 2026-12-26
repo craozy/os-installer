@@ -42,6 +42,17 @@ const (
 		"else echo 'no está cachyos-rate-mirrors: quedan los servidores de la ISO'; fi"
 )
 
+// sudoTmp da sudo sin contraseña al usuario nuevo mientras se instala lo que
+// pide sudo (paru, shells). Se borra al terminar cada paso que lo usa.
+const sudoTmp = "/etc/sudoers.d/99-os-installer"
+
+// tempSudo escribe ese permiso. verifypw=any hace que "sudo -v" tampoco pida
+// contraseña: por defecto la pide si alguna regla del usuario la pide (la de
+// wheel), y sudo la pediría escribiendo en la terminal, encima de la pantalla.
+func tempSudo(c config.Config) Action {
+	return write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\nDefaults:"+c.User+" verifypw=any\n")
+}
+
 // asUser corre un comando como el usuario nuevo, adentro del sistema nuevo.
 func asUser(c config.Config, cmd string) Action {
 	return Action{Argv: []string{"arch-chroot", "-u", c.User, Target, "env", "HOME=/home/" + c.User, "bash", "-c", cmd}}
@@ -261,10 +272,9 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		// paru no corre como root: se usa el usuario nuevo con un permiso temporal de sudo.
 		// Primero todos juntos (una sola consulta y descarga). Si alguno falla, se
 		// reintentan de a uno los que faltan: así el resto queda y se avisa cuál no.
-		sudoTmp := "/etc/sudoers.d/99-os-installer"
 		paru := "paru -S --needed --noconfirm --skipreview "
 		acts := []Action{
-			write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n"),
+			tempSudo(c),
 			asUser(c, paru+strings.Join(aur, " ")+" || true"),
 		}
 		for _, pkg := range aur {

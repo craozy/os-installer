@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/craozy/os-installer/internal/plan"
@@ -123,6 +124,10 @@ func runAction(ctx context.Context, a plan.Action, log io.Writer, onLine func(st
 	if a.Stdin != "" {
 		cmd.Stdin = strings.NewReader(a.Stdin)
 	}
+	// En una sesión aparte, sin terminal: si algo quiere preguntar (sudo pidiendo
+	// la contraseña, por ejemplo), falla y avisa en vez de escribir encima de la
+	// pantalla del instalador y quedarse esperando.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	var wg sync.WaitGroup

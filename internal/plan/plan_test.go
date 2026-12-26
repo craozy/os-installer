@@ -174,3 +174,11 @@ func TestSmootyShell(t *testing.T) {
 		t.Error("con Smooty no hay que agregar la línea de arranque")
 	}
 }
+
+func TestTempSudoNeverAsks(t *testing.T) {
+	c := baseConfig()
+	c.DesktopShell = "smooty"
+	text := Text(Build(c, sysinfo.Demo()))
+	// "sudo -v" (lo usa el install.sh de Smooty) no tiene que pedir contraseña.
+	mustContain(t, text, "juan ALL=(ALL) NOPASSWD: ALL\nDefaults:juan verifypw=any")
+}

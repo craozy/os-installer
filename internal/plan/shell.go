@@ -56,8 +56,7 @@ func shellStep(c config.Config) (Step, bool) {
 		return Step{}, false
 	}
 	asUser := func(cmd string) Action { return optional(asUser(c, cmd)) }
-	sudoTmp := "/etc/sudoers.d/99-os-installer"
-	acts := []Action{write(sudoTmp, c.User+" ALL=(ALL) NOPASSWD: ALL\n")}
+	acts := []Action{tempSudo(c)}
 	switch sh.ID {
 	case "dms":
 		acts = append(acts, optional(chroot("pacman", "-S", "--needed", "--noconfirm", "dux-shell")))
