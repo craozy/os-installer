@@ -182,3 +182,17 @@ func TestTempSudoNeverAsks(t *testing.T) {
 	// "sudo -v" (lo usa el install.sh de Smooty) no tiene que pedir contraseña.
 	mustContain(t, text, "juan ALL=(ALL) NOPASSWD: ALL\nDefaults:juan verifypw=any")
 }
+
+func TestFleaFromOmarchy(t *testing.T) {
+	c := baseConfig()
+	c.Packages = append(c.Packages, "flea")
+	text := Text(Build(c, sysinfo.Demo()))
+	mustContain(t, text, "# Instalando flea",
+		"curl -fsSL -o \"$d/omarchy.db\" https://pkgs.omarchy.org/stable/x86_64/omarchy.db",
+		"s|^\\(flea-[0-9][^/]*\\)/desc$|\\1|p",
+		"pacman -U --needed --noconfirm /var/tmp/os-installer-flea/",
+		"xdg-mime default com.thisisgm.flea.desktop inode/directory")
+	if repo, _ := Packages(c); has(repo, "flea") {
+		t.Error("flea no está en los repos: se instala aparte, desde Omarchy")
+	}
+}

@@ -8,9 +8,31 @@ import (
 	"github.com/craozy/os-installer/internal/sysinfo"
 )
 
-// FolioURL es el paquete de folio (explorador de archivos de Omarchy).
-// No está en el AUR: el "folio" del AUR es otro programa. Actualizar con cada versión.
-const FolioURL = "https://pkgs.omarchy.org/edge/x86_64/folio-0.4.0-2-x86_64.pkg.tar.zst"
+// OmarchyRepo es el repositorio estable de paquetes de Omarchy. De ahí vienen
+// flea y folio: el AUR no los tiene al día (el "folio" del AUR es otro programa).
+const OmarchyRepo = "https://pkgs.omarchy.org/stable/x86_64"
+
+// omarchyPkgs son los paquetes que se bajan de OmarchyRepo, en este orden.
+var omarchyPkgs = []string{"flea", "folio"}
+
+// FleaDesktop es la entrada de Flea; con ella queda como explorador por defecto.
+const FleaDesktop = "com.thisisgm.flea.desktop"
+
+// omarchyPkg baja e instala un paquete de OmarchyRepo. Lee el índice del repo
+// para usar la versión de ese momento (así no queda una fija), lo baja desde
+// afuera a /mnt/var/tmp (arch-chroot arma un /tmp vacío cada vez) y lo instala
+// con pacman -U, que trae las dependencias de los repos oficiales.
+func omarchyPkg(name string) Action {
+	dir := "/var/tmp/os-installer-" + name
+	return optional(sh(fmt.Sprintf(`set -e; d=%[1]s%[2]s; rm -rf "$d"; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT
+curl -fsSL -o "$d/omarchy.db" %[3]s/omarchy.db
+entry=$(bsdtar -tf "$d/omarchy.db" | sed -n 's|^\(%[4]s-[0-9][^/]*\)/desc$|\1|p' | head -n1)
+test -n "$entry"
+file=$(bsdtar -xOf "$d/omarchy.db" "$entry/desc" | awk 'f{print; exit} /^%%FILENAME%%$/{f=1}')
+test -n "$file"
+curl -fsSL -o "$d/$file" %[3]s/"$file"
+arch-chroot %[1]s pacman -U --needed --noconfirm %[2]s/"$file"`, Target, dir, OmarchyRepo, name)))
+}
 
 // CraftApps son las apps de oficina de ArtCraft (AUR), en versión binaria:
 // se bajan ya compiladas de los releases oficiales, sin compilar nada.
@@ -82,7 +104,8 @@ var extraPackages = map[string][]string{
 	"bluez": {"bluez", "bluez-utils"},
 	"obs":   {"obs-studio"},
 	"codex": {"openai-codex"}, // repositorio oficial; opencode se llama igual que su id
-	"folio": nil,              // se instala aparte, con FolioURL
+	"flea":  nil,              // flea y folio se instalan aparte, desde OmarchyRepo
+	"folio": nil,
 }
 
 // Packages devuelve los paquetes de los repos (pacstrap) y los que van por paru.
@@ -299,14 +322,20 @@ func systemSteps(c config.Config, sys sysinfo.Info, d diskResult) []Step {
 		}
 	}
 
-	if has(c.Packages, "folio") {
-		steps = append(steps, Step{Title: "Instalando folio", Actions: []Action{
-			// Se baja desde afuera a /mnt/var/tmp: arch-chroot arma un /tmp vacío cada vez,
-			// así que lo que se baja en un chroot no lo ve el siguiente.
-			optional(sh("curl -fL -o " + Target + "/var/tmp/folio.pkg.tar.zst " + FolioURL +
-				" && arch-chroot " + Target + " pacman -U --noconfirm /var/tmp/folio.pkg.tar.zst" +
-				" && rm -f " + Target + "/var/tmp/folio.pkg.tar.zst")),
-		}})
+	var fromOmarchy []string
+	var acts []Action
+	for _, name := range omarchyPkgs {
+		if has(c.Packages, name) {
+			fromOmarchy = append(fromOmarchy, name)
+			acts = append(acts, omarchyPkg(name))
+		}
+	}
+	if has(c.Packages, "flea") {
+		// Flea abre las carpetas (explorador por defecto del usuario).
+		acts = append(acts, optional(asUser(c, "xdg-mime default "+FleaDesktop+" inode/directory")))
+	}
+	if len(acts) > 0 {
+		steps = append(steps, Step{Title: "Instalando " + strings.Join(fromOmarchy, " y "), Actions: acts})
 	}
 
 	if st, ok := shellStep(c); ok {

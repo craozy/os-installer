@@ -141,7 +141,7 @@ func TestWalkManualDeleteAndTypedSize(t *testing.T) {
 
 func TestDefaultPackages(t *testing.T) {
 	c := New(sysinfo.Demo(), Options{DryRun: true}).Config()
-	want := map[string]bool{"kitty": true, "zsh": true, "zen-browser": true, "folio": true, "git": true, "neovim": true, "btop": true, "bluez": true, "mpv": true}
+	want := map[string]bool{"kitty": true, "zsh": true, "zen-browser": true, "flea": true, "git": true, "neovim": true, "btop": true, "bluez": true, "mpv": true}
 	if len(c.Packages) != len(want) || c.CraftApps {
 		t.Fatalf("paquetes por defecto inesperados: %v craft=%v", c.Packages, c.CraftApps)
 	}

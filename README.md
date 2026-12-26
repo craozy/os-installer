@@ -33,7 +33,7 @@ Son 13 pasos, en este orden:
 8. **Drivers de video**
 9. **Entorno**: Hyprland, Niri, MangoWC o Sway (todos Wayland).
 10. **Usuario**
-11. **Paquetes**: incluye Craft Apps (por AUR) y folio de Omarchy. `paru` se instala siempre.
+11. **Paquetes**: incluye Craft Apps (por AUR) y los exploradores de archivos de Omarchy: Flea (marcado y como explorador por defecto) y folio. `paru` se instala siempre.
 12. **Confirmar**
 13. **Instalando**
 
